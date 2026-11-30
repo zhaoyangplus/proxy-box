@@ -393,20 +393,4 @@ func chooseLinux(title string, filters []FileFilter) (string, error) {
 	return C.GoString(p), nil
 }
 
-//export pbDesktopDrain
-func pbDesktopDrain() {
-	if gtkCurrent == nil {
-		return
-	}
-	gtkCurrent.mu.Lock()
-	q := gtkCurrent.q
-	gtkCurrent.q = nil
-	gtkCurrent.mu.Unlock()
-	for _, fn := range q {
-		if fn != nil {
-			fn()
-		}
-	}
-}
-
 var _ App = (*gtkApp)(nil)

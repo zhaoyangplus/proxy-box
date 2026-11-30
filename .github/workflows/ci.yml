@@ -30,7 +30,7 @@ jobs:
           go test ./... 2>&1 | tee test.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            grep -E '(--- FAIL:|FAIL\t|_test\.go:[0-9]+:)' test.log | head -n 40 | while IFS= read -r line; do
+            grep -E '(--- FAIL:|FAIL\t|_test\.go:[0-9]+:|error:|duplicate symbol|multiple definition|undefined:)' test.log | head -n 40 | while IFS= read -r line; do
               echo "::error::$line"
             done
           fi
@@ -63,7 +63,7 @@ jobs:
           go test ./... 2>&1 | tee test.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            grep -E '(--- FAIL:|FAIL\t|_test\.go:[0-9]+:)' test.log | head -n 40 | while IFS= read -r line; do
+            grep -E '(--- FAIL:|FAIL\t|_test\.go:[0-9]+:|error:|duplicate symbol|multiple definition|undefined:)' test.log | head -n 40 | while IFS= read -r line; do
               echo "::error::$line"
             done
           fi
@@ -102,7 +102,7 @@ jobs:
           go test ./... 2>&1 | tee test.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            grep -E '(--- FAIL:|FAIL\t|_test\.go:[0-9]+:)' test.log | head -n 40 | while IFS= read -r line; do
+            grep -E '(--- FAIL:|FAIL\t|_test\.go:[0-9]+:|error:|duplicate symbol|multiple definition|undefined:)' test.log | head -n 40 | while IFS= read -r line; do
               echo "::error::$line"
             done
           fi
@@ -138,7 +138,7 @@ jobs:
           go test ./... 2>&1 | tee test.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            grep -E '(--- FAIL:|FAIL\t|_test\.go:[0-9]+:)' test.log | head -n 40 | while IFS= read -r line; do
+            grep -E '(--- FAIL:|FAIL\t|_test\.go:[0-9]+:|error:|duplicate symbol|multiple definition|undefined:)' test.log | head -n 40 | while IFS= read -r line; do
               echo "::error::$line"
             done
           fi
