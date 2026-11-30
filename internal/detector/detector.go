@@ -2,7 +2,6 @@ package detector
 
 import (
 	"bytes"
-	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -10,14 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unsafe"
 
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/configurator"
 	"proxy-box/internal/mihomo"
-
-	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 )
 
 type ProxyClientInfo struct {
@@ -164,32 +159,28 @@ func FastConfigStamp() string {
 	return b.String()
 }
 
-func snapshotProcessesAndPorts() map[string]*procDetail {
-	pidPorts := getListeningTCPPortsByPID()
-	result := make(map[string]*procDetail)
-
-	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
-	if err != nil {
-		return result
+func runningExe(procs map[string]*procDetail, names []string) (bool, string) {
+	var running bool
+	var path string
+	if procs == nil {
+		return false, ""
 	}
-	defer windows.CloseHandle(snap)
-
-	var pe windows.ProcessEntry32
-	pe.Size = uint32(unsafe.Sizeof(pe))
-	if err := windows.Process32First(snap, &pe); err != nil {
-		return result
-	}
-
-	for {
-		exeName := strings.ToLower(windows.UTF16ToString(pe.ExeFile[:]))
-		if exeName != "" {
-			noteProcess(result, exeName, pe.ProcessID, queryProcessPath(pe.ProcessID), pidPorts[pe.ProcessID])
+	for _, name := range names {
+		d := procs[strings.ToLower(name)]
+		if d == nil {
+			continue
 		}
-		if err := windows.Process32Next(snap, &pe); err != nil {
-			break
+		running = true
+		if path == "" && d.Path != "" {
+			path = d.Path
 		}
 	}
-	return result
+	return running, path
+}
+
+func processPresent(procs map[string]*procDetail, names []string) bool {
+	running, _ := runningExe(procs, names)
+	return running
 }
 
 // noteProcess stores this PID's path and ports under the exe name without merging them into another PID.
@@ -214,63 +205,6 @@ func noteProcess(result map[string]*procDetail, exeName string, pid uint32, path
 			d.Ports = append(d.Ports, p)
 		}
 	}
-}
-
-func getListeningTCPPortsByPID() map[uint32][]int {
-	res := make(map[uint32][]int)
-	iphlpapi := windows.NewLazySystemDLL("iphlpapi.dll")
-	getExtTcp := iphlpapi.NewProc("GetExtendedTcpTable")
-
-	const (
-		afInet                   = 2
-		tcpTableOwnerPIDListener = 3
-	)
-
-	var size uint32
-	_, _, _ = getExtTcp.Call(0, uintptr(unsafe.Pointer(&size)), 0, afInet, tcpTableOwnerPIDListener, 0)
-	if size == 0 {
-		return res
-	}
-	buf := make([]byte, size+512)
-	size = uint32(len(buf))
-	ret, _, _ := getExtTcp.Call(uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&size)), 0, afInet, tcpTableOwnerPIDListener, 0)
-	if ret != 0 || len(buf) < 4 {
-		return res
-	}
-
-	numEntries := binary.LittleEndian.Uint32(buf[0:4])
-	offset := 4
-	for i := uint32(0); i < numEntries && offset+24 <= len(buf); i++ {
-		localAddr := buf[offset+4 : offset+8]
-		if localAddr[0] == 127 || (localAddr[0] == 0 && localAddr[1] == 0 && localAddr[2] == 0 && localAddr[3] == 0) {
-			portNetOrder := binary.BigEndian.Uint16(buf[offset+8 : offset+10])
-			pid := binary.LittleEndian.Uint32(buf[offset+20 : offset+24])
-			port := int(portNetOrder)
-			if port > 0 && !containsInt(res[pid], port) {
-				res[pid] = append(res[pid], port)
-			}
-		}
-		offset += 24
-	}
-	return res
-}
-
-func queryProcessPath(pid uint32) string {
-	if pid == 0 {
-		return ""
-	}
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		return ""
-	}
-	defer windows.CloseHandle(h)
-
-	buf := make([]uint16, windows.MAX_PATH*2)
-	size := uint32(len(buf))
-	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &size); err != nil {
-		return ""
-	}
-	return windows.UTF16ToString(buf[:size])
 }
 
 // isHTTPProxyPort verifies in <5ms on loopback whether host:port speaks HTTP Proxy protocol.
@@ -311,7 +245,7 @@ func DetectAll() SystemSnapshot {
 	return SystemSnapshot{
 		ActiveClient: active,
 		Targets:      targets,
-		UserEnvProxy: readWindowsUserEnvProxy(),
+		UserEnvProxy: readUserEnvProxy(),
 		AppConfig:    cfg,
 		CheckedAt:    time.Now().Format("15:04:05"),
 	}
@@ -324,23 +258,11 @@ func detectCursor(cfg configstore.AppConfig, st configstore.StateManifest, procs
 		SettingsPath: configurator.CursorSettingsPath(),
 	}
 
-	if d, ok := procs["cursor.exe"]; ok {
-		t.Running = true
-		if d.Path != "" {
-			t.ExePath = d.Path
-		}
-	}
+	t.Running, t.ExePath = runningExe(procs, cursorProcessNames())
 	if cfg.CustomCursorExe != "" && fileExists(cfg.CustomCursorExe) {
 		t.ExePath = cfg.CustomCursorExe
 	} else if t.ExePath == "" {
-		t.ExePath = findExecutable(
-			[]string{"Cursor"},
-			[]string{
-				filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "cursor", "Cursor.exe"),
-				filepath.Join(os.Getenv("ProgramFiles"), "cursor", "Cursor.exe"),
-			},
-			[]string{`cursor\Cursor.exe`, `Programs\cursor\Cursor.exe`},
-		)
+		t.ExePath = locateApp("cursor")
 	}
 	t.Installed = t.ExePath != "" || fileExists(t.SettingsPath)
 	t.ShortcutExists = desktopShortcutExists("Cursor (免TUN代理).lnk")
@@ -388,27 +310,13 @@ func detectAntigravity(cfg configstore.AppConfig, st configstore.StateManifest, 
 		SettingsPath: configurator.AntigravitySettingsPath(),
 	}
 
-	if d, ok := procs["antigravity.exe"]; ok {
-		t.Running = true
-		if d.Path != "" {
-			t.ExePath = d.Path
-		}
-	}
-	if _, ok := procs["language_server_windows_x64.exe"]; ok {
-		t.HelperRunning = true
-	}
+	t.Running, t.ExePath = runningExe(procs, antigravityProcessNames())
+	t.HelperRunning = processPresent(procs, antigravityHelperNames())
 
 	if cfg.CustomAntigravityExe != "" && fileExists(cfg.CustomAntigravityExe) {
 		t.ExePath = cfg.CustomAntigravityExe
 	} else if t.ExePath == "" {
-		t.ExePath = findExecutable(
-			[]string{"Antigravity"},
-			[]string{
-				filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Antigravity", "Antigravity.exe"),
-				filepath.Join(os.Getenv("ProgramFiles"), "Antigravity", "Antigravity.exe"),
-			},
-			[]string{`Antigravity\Antigravity.exe`, `Programs\Antigravity\Antigravity.exe`},
-		)
+		t.ExePath = locateApp("antigravity")
 	}
 	t.Installed = t.ExePath != "" || dirExists(filepath.Dir(t.SettingsPath))
 	t.ShortcutExists = desktopShortcutExists("Antigravity (免TUN代理).lnk")
@@ -451,13 +359,9 @@ func detectClaudeCode(cfg configstore.AppConfig, st configstore.StateManifest, p
 		SettingsPath: configurator.ClaudeCodeSettingsPath(),
 	}
 
-	if d, ok := procs["claude.exe"]; ok {
-		t.Running = true
-		t.ExePath = d.Path
-	}
-	npmClaude := filepath.Join(os.Getenv("APPDATA"), "npm", "claude.cmd")
-	if t.ExePath == "" && fileExists(npmClaude) {
-		t.ExePath = npmClaude
+	t.Running, t.ExePath = runningExe(procs, claudeProcessNames())
+	if t.ExePath == "" {
+		t.ExePath = locateApp("claude")
 	}
 	home, _ := os.UserHomeDir()
 	t.Installed = t.ExePath != "" || dirExists(filepath.Join(home, ".claude")) || fileExists(t.SettingsPath)
@@ -502,29 +406,11 @@ func detectCodex(cfg configstore.AppConfig, st configstore.StateManifest, procs 
 		SettingsPath: configurator.CodexEnvPath(),
 	}
 
-	for _, pname := range []string{"codex-plus-plus.exe", "codex.exe"} {
-		if d, ok := procs[pname]; ok {
-			t.Running = true
-			if d.Path != "" && t.ExePath == "" {
-				t.ExePath = d.Path
-			}
-		}
-	}
+	t.Running, t.ExePath = runningExe(procs, codexProcessNames())
 	if cfg.CustomCodexExe != "" && fileExists(cfg.CustomCodexExe) {
 		t.ExePath = cfg.CustomCodexExe
 	} else if t.ExePath == "" {
-		t.ExePath = findExecutable(
-			[]string{"Codex", "Codex++"},
-			[]string{
-				filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Codex", "Codex.exe"),
-				filepath.Join(os.Getenv("LOCALAPPDATA"), "OpenAI", "Codex", "Codex.exe"),
-			},
-			[]string{`Codex++\codex-plus-plus.exe`, `Codex\Codex.exe`},
-		)
-	}
-	npmCodex := filepath.Join(os.Getenv("APPDATA"), "npm", "codex.cmd")
-	if t.ExePath == "" && fileExists(npmCodex) {
-		t.ExePath = npmCodex
+		t.ExePath = locateApp("codex")
 	}
 
 	home, _ := os.UserHomeDir()
@@ -542,6 +428,17 @@ func detectCodex(cfg configstore.AppConfig, st configstore.StateManifest, procs 
 			t.CurrentProxy = envMap["HTTP_PROXY"]
 		}
 		t.TerminalEnvConfigured = t.CurrentProxy != ""
+	}
+	if t.CurrentProxy == "" {
+		managed := configurator.ReadManagedEnv(t.SettingsPath)
+		if managed["HTTPS_PROXY"] != "" {
+			t.CurrentProxy = managed["HTTPS_PROXY"]
+		} else if managed["HTTP_PROXY"] != "" {
+			t.CurrentProxy = managed["HTTP_PROXY"]
+		}
+		if t.CurrentProxy != "" {
+			t.TerminalEnvConfigured = true
+		}
 	}
 
 	t.ProxyConfigured = t.CurrentProxy != ""
@@ -564,96 +461,6 @@ func noteUserSwitch(cfg configstore.AppConfig, t *AppTargetInfo) {
 	if !t.EnabledByUser {
 		t.StatusText = "未托管，保持默认设置"
 	}
-}
-
-func findExecutable(regKeywords []string, directCandidates []string, driveRelativePaths []string) string {
-	for _, p := range directCandidates {
-		if fileExists(p) {
-			return p
-		}
-	}
-
-	for d := 'C'; d <= 'Z'; d++ {
-		root := fmt.Sprintf("%c:\\", d)
-		if _, err := os.Stat(root); err != nil {
-			continue
-		}
-		for _, rel := range driveRelativePaths {
-			cand := filepath.Join(root, rel)
-			if fileExists(cand) {
-				return cand
-			}
-		}
-	}
-
-	regRoots := []struct {
-		root registry.Key
-		path string
-	}{
-		{registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Uninstall`},
-		{registry.LOCAL_MACHINE, `Software\Microsoft\Windows\CurrentVersion\Uninstall`},
-		{registry.LOCAL_MACHINE, `Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`},
-	}
-
-	for _, rr := range regRoots {
-		k, err := registry.OpenKey(rr.root, rr.path, registry.ENUMERATE_SUB_KEYS)
-		if err != nil {
-			continue
-		}
-		subkeys, _ := k.ReadSubKeyNames(-1)
-		k.Close()
-
-		for _, sub := range subkeys {
-			sk, err := registry.OpenKey(rr.root, rr.path+`\`+sub, registry.QUERY_VALUE)
-			if err != nil {
-				continue
-			}
-			dispName, _, _ := sk.GetStringValue("DisplayName")
-			matched := false
-			for _, kw := range regKeywords {
-				if strings.Contains(strings.ToLower(dispName), strings.ToLower(kw)) {
-					matched = true
-					break
-				}
-			}
-			if matched {
-				icon, _, _ := sk.GetStringValue("DisplayIcon")
-				icon = strings.Trim(strings.Split(icon, ",")[0], `" `)
-				if strings.HasSuffix(strings.ToLower(icon), ".exe") && fileExists(icon) {
-					sk.Close()
-					return icon
-				}
-				loc, _, _ := sk.GetStringValue("InstallLocation")
-				loc = strings.Trim(loc, `" `)
-				if loc != "" {
-					for _, kw := range regKeywords {
-						exeCand := filepath.Join(loc, strings.ReplaceAll(kw, " ", "")+".exe")
-						if fileExists(exeCand) {
-							sk.Close()
-							return exeCand
-						}
-					}
-				}
-			}
-			sk.Close()
-		}
-	}
-	return ""
-}
-
-func readWindowsUserEnvProxy() string {
-	k, err := registry.OpenKey(registry.CURRENT_USER, `Environment`, registry.QUERY_VALUE)
-	if err != nil {
-		return ""
-	}
-	defer k.Close()
-	if v, _, err := k.GetStringValue("HTTPS_PROXY"); err == nil && v != "" {
-		return v
-	}
-	if v, _, err := k.GetStringValue("HTTP_PROXY"); err == nil && v != "" {
-		return v
-	}
-	return ""
 }
 
 func desktopShortcutExists(shortcutName string) bool {
