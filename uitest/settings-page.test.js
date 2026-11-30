@@ -65,7 +65,8 @@ function field(root, label) {
   });
 }
 
-function mount(config) {
+function mount(config, platform) {
+  require("../ui/util.js");
   const PB = {
     el: el,
     state: {
@@ -74,7 +75,8 @@ function mount(config) {
       version: "v1.4.0",
       releasesUrl: "",
       update: null,
-      phase: "stopped"
+      phase: "stopped",
+      platform: platform
     },
     theme: { get() { return "auto"; }, set() {} },
     registerTab(id, tab) { this.tab = tab; },
@@ -186,4 +188,43 @@ test("an equivalent sync does not mark settings dirty, and an edit does", functi
   assert.equal(delay.value, "http://example.test/204");
   assert.equal(speed.value, "https://speed.cloudflare.com/__down?bytes=10485760");
   assert.equal(saveBar(page.root).className.includes("show"), true);
+});
+
+test("settings copy follows platform and treats a missing platform as Windows", function () {
+  function texts(platform) {
+    const page = mount({}, platform);
+    const cursor = field(page.root, "Cursor 可执行文件路径");
+    const anti = field(page.root, "Antigravity 可执行文件路径");
+    const env = walk(page.root, []).find(function (node) {
+      return node.tag === "BUTTON" && node.attrs.role === "switch" && /环境变量/.test(node.attrs["aria-label"] || "");
+    });
+    const imported = walk(page.root, []).find(function (node) {
+      return node.tag === "BUTTON" && /导入 mihomo/.test(node.textContent || "");
+    });
+    return {
+      placeholder: cursor && cursor.attrs.placeholder,
+      anti: anti && anti.attrs.placeholder,
+      env: env && env.attrs["aria-label"],
+      title: env && env.parent && env.parent.textContent,
+      imported: imported && imported.textContent
+    };
+  }
+  assert.deepEqual(texts(undefined), {
+    placeholder: "留空则自动检测 Cursor.exe",
+    anti: "留空则自动检测 Antigravity.exe",
+    env: "写入 Windows 用户环境变量",
+    title: "写入 Windows 用户环境变量让新打开的终端默认走 AI 专属通道",
+    imported: "导入 mihomo.exe / .zip"
+  });
+  const mac = texts({ os: "darwin" });
+  assert.equal(mac.placeholder, "留空则自动检测 Cursor.app");
+  assert.equal(mac.anti, "留空则自动检测 Antigravity.exe");
+  assert.equal(mac.env, "同步写入 Shell 环境变量 (~/.zshrc / ~/.bashrc)");
+  assert.equal(mac.imported, "导入 mihomo / .gz / .zip");
+  const linux = texts({ os: "linux" });
+  assert.equal(linux.placeholder, "留空则自动检测 cursor");
+  assert.equal(linux.env, "同步写入 Shell 环境变量 (~/.zshrc / ~/.bashrc)");
+  assert.equal(linux.imported, "导入 mihomo / .gz / .zip");
+  assert.equal(texts({ os: "freebsd" }).imported, "导入 mihomo.exe / .zip");
+  assert.equal(texts(null).placeholder, "留空则自动检测 Cursor.exe");
 });

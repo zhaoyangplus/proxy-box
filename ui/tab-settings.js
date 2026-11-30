@@ -65,6 +65,19 @@
     return parent;
   }
 
+  function labelOf(kind) {
+    var U = globalThis.PBUtil;
+    var platform = PB.state && PB.state.platform;
+    if (!U) {
+      if (kind === "import") return "导入 mihomo.exe / .zip";
+      if (kind === "env") return "写入 Windows 用户环境变量";
+      return "留空则自动检测 Cursor.exe";
+    }
+    if (kind === "import") return U.coreImportLabel(platform);
+    if (kind === "env") return U.syncEnvLabel(platform);
+    return U.cursorPlaceholder(platform);
+  }
+
   function icon(name, color) {
     var node = h("span", { class: "row-ic", attrs: { style: "--c:" + color } });
     if (typeof PB.ic === "function") node.innerHTML = PB.ic(name);
@@ -241,7 +254,7 @@
     var exeRows = EXES.map(function (item) {
       var input = h("input", {
         class: "field mono",
-        attrs: { "aria-label": item[1], value: draft[item[0]], spellcheck: "false", placeholder: item[2] }
+        attrs: { "aria-label": item[1], value: draft[item[0]], spellcheck: "false", placeholder: item[0] === "customCursorExe" ? labelOf("cursor") : item[2] }
       });
       fields[item[0]] = input;
       var button = h("button", { class: "btn sm", text: "浏览", on: { click: function () { browseExe(item[0], input); } } });
@@ -251,9 +264,10 @@
       );
     });
     var prefRows = PREFS.map(function (item) {
+      var title = item[0] === "syncUserEnv" ? labelOf("env") : item[1];
       var button = h("button", {
         class: "sw",
-        attrs: { role: "switch", "aria-checked": draft[item[0]] ? "true" : "false", "aria-label": item[1] },
+        attrs: { role: "switch", "aria-checked": draft[item[0]] ? "true" : "false", "aria-label": title },
         on: { click: function (event) {
           draft[item[0]] = !draft[item[0]];
           event.currentTarget.setAttribute("aria-checked", draft[item[0]] ? "true" : "false");
@@ -263,7 +277,7 @@
       fields[item[0]] = button;
       return h("div", { class: "row" },
         h("div", { class: "row-main" },
-          h("div", { class: "row-title", text: item[1] }),
+          h("div", { class: "row-title", text: title }),
           h("div", { class: "row-sub", text: item[2] })
         ),
         button
@@ -312,7 +326,7 @@
             h("div", { class: "row-sub", text: coreSub })
           ),
           h("div", { class: "row-actions" },
-            h("button", { class: "btn sm", text: "手动导入 mihomo.exe / .zip", on: { click: importBinary } }),
+            h("button", { class: "btn sm", text: labelOf("import"), on: { click: importBinary } }),
             h("button", { class: "btn sm plain", text: "打开内核目录", on: { click: openCoreDir } }),
             h("button", { class: "btn sm plain", text: "打开配置目录", on: { click: openConfigDir } })
           )
@@ -604,4 +618,11 @@
       applyServerConfig();
     }
   });
+
+  if (typeof PB.on === "function") {
+    PB.on("platform", function () {
+      if (!root || (PB.current && PB.current() !== "settings")) return;
+      render();
+    });
+  }
 })();

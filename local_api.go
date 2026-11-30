@@ -11,6 +11,7 @@ import (
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/detector"
 	"proxy-box/internal/launcher"
+	"proxy-box/internal/platform"
 	"proxy-box/internal/updater"
 )
 
@@ -151,6 +152,7 @@ func handleVersion(appUpdater *updater.Updater) http.HandlerFunc {
 			"version":     appVersion,
 			"repoUrl":     appUpdater.RepoURL(),
 			"releasesUrl": appUpdater.ReleasesURL(),
+			"platform":    platform.Current(),
 		})
 	}
 }

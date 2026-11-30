@@ -176,6 +176,7 @@ test("overview markup escapes hostile names and omits fake traffic", function ()
   });
   assert.equal(html.includes("<img"), false);
   assert.equal(html.includes("&lt;img src=x onerror=alert(1)&gt;"), true);
+  assert.equal(html.includes("导入 mihomo.exe / .zip"), true);
   assert.equal(html.includes('class="spark"'), false);
   assert.equal(html.includes("spark-line"), false);
   assert.equal(html.includes("ovUp"), false);
@@ -183,4 +184,25 @@ test("overview markup escapes hostile names and omits fake traffic", function ()
   assert.match(html, /42<small>ms<\/small>/);
   assert.match(html, /1\.5<small>MB\/s<\/small>/);
   assert.match(html, /id="ovGeoRetry"/);
+});
+
+test("the import button follows platform and stays on Windows when platform is missing", function () {
+  function button(platform) {
+    const html = O.pageHTML({
+      hero: O.heroState({ phase: "stopped" }),
+      platform: platform
+    });
+    const match = html.match(/id="ovImport">([^<]*)</);
+    return { html: html, label: match ? match[1] : "" };
+  }
+  const win = button(undefined);
+  assert.equal(win.label, "导入 mihomo.exe / .zip");
+  assert.equal(win.html.includes("mihomo / .gz"), false);
+  const mac = button({ os: "darwin" });
+  assert.equal(mac.label, "导入 mihomo / .gz / .zip");
+  assert.equal(mac.html.includes("mihomo.exe"), false);
+  const linux = button({ os: "linux" });
+  assert.equal(linux.label, "导入 mihomo / .gz / .zip");
+  assert.equal(button({ os: "freebsd" }).label, "导入 mihomo.exe / .zip");
+  assert.equal(button(null).label, "导入 mihomo.exe / .zip");
 });

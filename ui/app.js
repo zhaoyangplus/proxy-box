@@ -24,7 +24,7 @@
    PB.theme.get() / PB.theme.set(pref) / PB.theme.resolved()
    PB.glass.get() / PB.glass.set(level)
    PB.refreshCore() / PB.refreshSnapshot() -> Promise
-   PB.state is one object: core, snapshot, version, releasesUrl, update, phase
+   PB.state is one object: core, snapshot, version, releasesUrl, update, phase, platform
    PB.openUpdate is assigned later by update.js. The shell calls it when present.
 */
 (function () {
@@ -781,7 +781,10 @@
     return api("GET", "/api/version").then(function (data) {
       if (data && data.version) state.version = data.version;
       if (data && data.releasesUrl) state.releasesUrl = data.releasesUrl;
+      if (data && data.platform && typeof data.platform === "object") state.platform = data.platform;
       paintVersion();
+      if (U.applyShortcutHints) U.applyShortcutHints(document, state.platform);
+      emit("platform", state.platform);
       return data;
     }).catch(function () { return null; });
   }

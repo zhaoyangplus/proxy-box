@@ -30,11 +30,16 @@
     return 0;
   }
 
-  function envSnippet(port) {
+  function envSnippet(port, platform) {
     var n = portNumber(port);
     if (!n) return "";
     var proxy = "http://127.0.0.1:" + n;
-    return '$env:HTTP_PROXY="' + proxy + '"; $env:HTTPS_PROXY="' + proxy + '"; $env:NO_PROXY="localhost,127.0.0.1"';
+    var host = globalThis.PBUtil;
+    var os = host && host.platformOS ? host.platformOS(platform) : "windows";
+    if (os === "windows") {
+      return '$env:HTTP_PROXY="' + proxy + '"; $env:HTTPS_PROXY="' + proxy + '"; $env:NO_PROXY="localhost,127.0.0.1"';
+    }
+    return 'export HTTP_PROXY="' + proxy + '" HTTPS_PROXY="' + proxy + '" NO_PROXY="localhost,127.0.0.1"';
   }
 
   function normalizeTarget(id, found) {
