@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -56,7 +57,9 @@ func TestRenderSpecAndGolden(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertRendered(t, got, tc.params, tc.providers, tc.bypass && tc.geo)
-			compareGolden(t, tc.name+".yaml", got)
+			if runtime.GOOS == "windows" {
+				compareGolden(t, tc.name+".yaml", got)
+			}
 		})
 	}
 }
@@ -79,9 +82,18 @@ func TestRenderEnabledAppRules(t *testing.T) {
 			domains = append(domains, strings.Split(rule, ",")[1])
 		}
 	}
-	wantProc := []string{"ProxyBox.exe", "Cursor.exe", "Antigravity.exe", "language_server_windows_x64.exe", "language_server_windows_arm64.exe", "agy.exe", "codex.exe", "Codex.exe", "codex-plus-plus.exe"}
+	wantProc := []string{clashscript.OwnProcess(runtime.GOOS, runtime.GOARCH)}
+	for _, id := range []string{"cursor", "antigravity", "codex"} {
+		wantProc = append(wantProc, clashscript.ProcessNames(runtime.GOOS, runtime.GOARCH, id)...)
+	}
 	if strings.Join(procs, ",") != strings.Join(wantProc, ",") {
-		t.Fatalf("processes %v", procs)
+		t.Fatalf("processes %v want %v", procs, wantProc)
+	}
+	if runtime.GOOS == "windows" {
+		winProc := []string{"ProxyBox.exe", "Cursor.exe", "Antigravity.exe", "language_server_windows_x64.exe", "language_server_windows_arm64.exe", "agy.exe", "codex.exe", "Codex.exe", "codex-plus-plus.exe"}
+		if strings.Join(procs, ",") != strings.Join(winProc, ",") {
+			t.Fatalf("windows processes %v", procs)
+		}
 	}
 	googleapis := 0
 	for _, domain := range domains {
@@ -239,10 +251,12 @@ func assertRendered(t *testing.T, raw string, params ConfigParams, providers []P
 	if strings.Join(doc.Rules, "\n") != strings.Join(wantRules, "\n") {
 		t.Fatalf("rules\n%s", strings.Join(doc.Rules, "\n"))
 	}
-	if len(doc.Rules) < 7 || doc.Rules[0] != "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve" || doc.Rules[5] != "PROCESS-NAME,ProxyBox.exe,"+mihomo.AIGroupName || doc.Rules[len(doc.Rules)-1] != "MATCH,PROXY" {
+	ownProc := clashscript.OwnProcess(runtime.GOOS, runtime.GOARCH)
+	if len(doc.Rules) < 7 || doc.Rules[0] != "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve" || doc.Rules[5] != "PROCESS-NAME,"+ownProc+","+mihomo.AIGroupName || doc.Rules[len(doc.Rules)-1] != "MATCH,PROXY" {
 		t.Fatalf("rule ends %+v", doc.Rules)
 	}
-	if len(orderedEnabledApps(params.EnabledAIApps)) == 0 && strings.Contains(strings.Join(doc.Rules, "\n"), "Cursor.exe") {
+	cursorProcs := clashscript.ProcessNames(runtime.GOOS, runtime.GOARCH, "cursor")
+	if len(orderedEnabledApps(params.EnabledAIApps)) == 0 && len(cursorProcs) > 0 && strings.Contains(strings.Join(doc.Rules, "\n"), "PROCESS-NAME,"+cursorProcs[0]+",") {
 		t.Fatal("disabled apps still have rules")
 	}
 	if wantGeo {

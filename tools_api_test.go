@@ -43,12 +43,12 @@ func writeRaw(t *testing.T, path string, body []byte) {
 
 func cursorSettings(t *testing.T) string {
 	t.Helper()
-	return filepath.Join(os.Getenv("APPDATA"), "Cursor", "User", "settings.json")
+	return configurator.CursorSettingsPath()
 }
 
 func codexEnv(t *testing.T) string {
 	t.Helper()
-	return filepath.Join(os.Getenv("USERPROFILE"), ".codex", ".env")
+	return configurator.CodexEnvPath()
 }
 
 func enableApp(t *testing.T, id string, on bool) {

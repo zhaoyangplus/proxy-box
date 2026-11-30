@@ -368,7 +368,12 @@ func TestCoreStartKeepsRunningWhenFollowUpFails(t *testing.T) {
 
 func TestSubsRoundTripAndCoreNodeCount(t *testing.T) {
 	useTempConfig(t)
-	t.Setenv("LOCALAPPDATA", t.TempDir())
+	tmpData := t.TempDir()
+	tmpHome := filepath.Join(tmpData, "home")
+	t.Setenv("LOCALAPPDATA", tmpData)
+	t.Setenv("XDG_DATA_HOME", tmpData)
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	subSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "proxies:\n  - {name: alpha, type: http, server: 127.0.0.1, port: 1}\n")
 	}))
@@ -451,7 +456,12 @@ func TestSubsRoundTripAndCoreNodeCount(t *testing.T) {
 
 func TestBatchSubUpdateContinuesAfterFailure(t *testing.T) {
 	useTempConfig(t)
-	t.Setenv("LOCALAPPDATA", t.TempDir())
+	tmpData := t.TempDir()
+	tmpHome := filepath.Join(tmpData, "home")
+	t.Setenv("LOCALAPPDATA", tmpData)
+	t.Setenv("XDG_DATA_HOME", tmpData)
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "proxies:\n  - {name: alpha, type: http, server: 127.0.0.1, port: 1}\n")
 	}))

@@ -17,18 +17,19 @@ type updateRoundTrip func(*http.Request) (*http.Response, error)
 func (f updateRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestUpdateApplyIgnoresRequestURL(t *testing.T) {
-	const assetURL = "https://github.com/zhaoyangplus/proxy-box/releases/download/v2.4.0/ProxyBox.exe"
 	const digest = "sha256:abababababababababababababababababababababababababababababababab"
 	var mu sync.Mutex
 	var urls []string
 	sawAsset := make(chan string, 1)
 	u := updater.New("v1.0.0")
+	assetName := u.AssetName
+	assetURL := "https://github.com/zhaoyangplus/proxy-box/releases/download/v2.4.0/" + assetName
 	u.Transport = updateRoundTrip(func(r *http.Request) (*http.Response, error) {
 		mu.Lock()
 		urls = append(urls, r.URL.String())
 		mu.Unlock()
 		if strings.Contains(r.URL.Path, "/releases/latest") {
-			body := `{"tag_name":"v2.4.0","assets":[{"name":"ProxyBox.exe","size":80,"browser_download_url":"` + assetURL + `","digest":"` + digest + `"}]}`
+			body := `{"tag_name":"v2.4.0","assets":[{"name":"` + assetName + `","size":80,"browser_download_url":"` + assetURL + `","digest":"` + digest + `"}]}`
 			return &http.Response{
 				StatusCode:    http.StatusOK,
 				Status:        "200 OK",

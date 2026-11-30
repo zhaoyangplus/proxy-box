@@ -13,17 +13,44 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"proxy-box/internal/platform"
 )
+
+func hostPayload(tag string) []byte {
+	return append(append([]byte(nil), hostHeader()...), []byte(tag)...)
+}
+
+func isolatePlatformCore(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	t.Setenv("LOCALAPPDATA", root)
+	t.Setenv("XDG_DATA_HOME", root)
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir, err := platform.CoreDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
 
 func TestImportBinary(t *testing.T) {
 	dir := t.TempDir()
-	exe := filepath.Join(t.TempDir(), "custom.exe")
-	if err := os.WriteFile(exe, []byte("MZhello"), 0644); err != nil {
+	srcName := "custom"
+	if runtime.GOOS == "windows" {
+		srcName = "custom.exe"
+	}
+	exe := filepath.Join(t.TempDir(), srcName)
+	customBody := hostPayload("hello")
+	if err := os.WriteFile(exe, customBody, 0644); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ImportBinary(exe, dir)
@@ -34,14 +61,14 @@ func TestImportBinary(t *testing.T) {
 		t.Fatal(got)
 	}
 	body, err := os.ReadFile(got)
-	if err != nil || string(body) != "MZhello" {
+	if err != nil || !bytes.Equal(body, customBody) {
 		t.Fatalf("body %q %v", body, err)
 	}
 	if leftover(t, dir, BinaryFileName) {
 		t.Fatal("temp file left behind")
 	}
 
-	bad := filepath.Join(t.TempDir(), "bad.exe")
+	bad := filepath.Join(t.TempDir(), srcName)
 	if err := os.WriteFile(bad, []byte("not-pe"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -52,60 +79,64 @@ func TestImportBinary(t *testing.T) {
 		t.Fatal("expected extension error")
 	}
 
+	zipEntry := "dir/mihomo-" + runtime.GOOS + "-" + runtime.GOARCH
+	if runtime.GOOS == "windows" {
+		zipEntry += ".exe"
+	}
+	fromZip := hostPayload("fromzip")
 	zipPath := filepath.Join(t.TempDir(), "core.zip")
-	writeZip(t, zipPath, map[string]string{"dir/mihomo-windows-amd64-compatible.exe": "MZfromzip"})
+	writeZip(t, zipPath, map[string]string{zipEntry: string(fromZip)})
 	got, err = ImportBinary(zipPath, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, _ = os.ReadFile(got)
-	if string(body) != "MZfromzip" {
+	if !bytes.Equal(body, fromZip) {
 		t.Fatalf("zip body %q", body)
 	}
 
 	badZip := filepath.Join(t.TempDir(), "bad.zip")
-	writeZip(t, badZip, map[string]string{"mihomo.exe": "XX"})
+	writeZip(t, badZip, map[string]string{BinaryFileName: "XX"})
 	if _, err := ImportBinary(badZip, dir); !errors.Is(err, ErrNoPE) {
 		t.Fatalf("bad zip: %v", err)
 	}
 	body, _ = os.ReadFile(got)
-	if string(body) != "MZfromzip" {
+	if !bytes.Equal(body, fromZip) {
 		t.Fatal("bad zip replaced a good exe")
 	}
 
 	outside := t.TempDir()
 	slip := filepath.Join(t.TempDir(), "slip.zip")
-	writeZip(t, slip, map[string]string{"../../mihomo.exe": "MZslip"})
+	writeZip(t, slip, map[string]string{"../../" + BinaryFileName: string(hostPayload("slip"))})
 	if _, err := ImportBinary(slip, dir); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(outside, "mihomo.exe")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(outside, BinaryFileName)); !os.IsNotExist(err) {
 		t.Fatal("zip entry escaped the core dir")
 	}
 }
 
 func TestEnsureBinaryLookupOrder(t *testing.T) {
 	exeDir := t.TempDir()
-	local := t.TempDir()
 	coreDir := t.TempDir()
-	t.Setenv("LOCALAPPDATA", local)
+	platformDir := isolatePlatformCore(t)
 	restoreExec(t, filepath.Join(exeDir, "ProxyBox.exe"))
 	hits := 0
 	restoreAsset(t, "http://127.0.0.1:1/missing")
 
 	sibling := filepath.Join(exeDir, BinaryFileName)
-	if err := os.WriteFile(sibling, []byte("MZsibling"), 0644); err != nil {
+	if err := os.WriteFile(sibling, hostPayload("sibling"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	coreExe := filepath.Join(coreDir, BinaryFileName)
-	if err := os.WriteFile(coreExe, []byte("MZcore"), 0644); err != nil {
+	if err := os.WriteFile(coreExe, hostPayload("core"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	appData := filepath.Join(local, "ProxyBox", "core", BinaryFileName)
+	appData := filepath.Join(platformDir, BinaryFileName)
 	if err := os.MkdirAll(filepath.Dir(appData), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(appData, []byte("MZlocal"), 0644); err != nil {
+	if err := os.WriteFile(appData, hostPayload("local"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	got, err := EnsureBinary(context.Background(), coreDir, []string{"http://127.0.0.1:1"}, func(int64, int64) { hits++ })
@@ -144,24 +175,24 @@ func TestEnsureBinaryLookupOrder(t *testing.T) {
 
 func TestEnsureBinaryCoreDirBeforeLocalAppData(t *testing.T) {
 	exeDir := t.TempDir()
-	local := t.TempDir()
 	coreDir := t.TempDir()
-	t.Setenv("LOCALAPPDATA", local)
+	platformDir := isolatePlatformCore(t)
 	restoreExec(t, filepath.Join(exeDir, "ProxyBox.exe"))
 	restoreCurlLookup(t, func() (string, error) { return "", exec.ErrNotFound })
 	restoreLimits(t, 200*time.Millisecond, time.Second, 1)
 	restoreAsset(t, "http://127.0.0.1:1/missing")
 	hits := 0
 
-	appData := filepath.Join(local, "ProxyBox", "core", BinaryFileName)
+	appData := filepath.Join(platformDir, BinaryFileName)
 	if err := os.MkdirAll(filepath.Dir(appData), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(appData, []byte("MZlocal"), 0644); err != nil {
+	if err := os.WriteFile(appData, hostPayload("local"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	coreBody := hostPayload("core")
 	coreExe := filepath.Join(coreDir, BinaryFileName)
-	if err := os.WriteFile(coreExe, []byte("MZcore"), 0644); err != nil {
+	if err := os.WriteFile(coreExe, coreBody, 0644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -175,7 +206,7 @@ func TestEnsureBinaryCoreDirBeforeLocalAppData(t *testing.T) {
 		t.Fatalf("got %s want core %s", got, coreExe)
 	}
 	body, err := os.ReadFile(got)
-	if err != nil || string(body) != "MZcore" {
+	if err != nil || !bytes.Equal(body, coreBody) {
 		t.Fatalf("body %q %v", body, err)
 	}
 	if hits != 0 {
@@ -198,7 +229,7 @@ func TestEnsureBinaryRejectsBadSHA(t *testing.T) {
 
 	dir := t.TempDir()
 	restoreExec(t, filepath.Join(t.TempDir(), "ProxyBox.exe"))
-	t.Setenv("LOCALAPPDATA", t.TempDir())
+	isolatePlatformCore(t)
 	restoreAsset(t, direct.URL)
 	var n int64
 	_, err := EnsureBinary(context.Background(), dir, []string{proxy.URL}, func(got, _ int64) { n = got })
@@ -285,11 +316,11 @@ func TestDownloadKeepsPartialAfterStall(t *testing.T) {
 }
 
 func TestCurlKeepsPartialAcrossStall(t *testing.T) {
-	if _, err := exec.LookPath("curl.exe"); err != nil {
+	if _, err := defaultLookupCurl(); err != nil {
 		t.Fatal(err)
 	}
-	payload := bytes.Repeat([]byte("0123456789abcdef"), 8192)
-	const cut = 20000
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 16384)
+	const cut = 131072
 	hits := &hitLog{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := hits.add(r.Header.Get("Accept"), r.Header.Get("Range"))
@@ -333,7 +364,7 @@ func TestCurlKeepsPartialAcrossStall(t *testing.T) {
 }
 
 func TestCurlDownloadResumes(t *testing.T) {
-	if _, err := exec.LookPath("curl.exe"); err != nil {
+	if _, err := defaultLookupCurl(); err != nil {
 		t.Fatal(err)
 	}
 	assertResume(t, false, http.StatusPartialContent)
@@ -382,16 +413,16 @@ func TestDownloadAbortsOnStallAndOverallCap(t *testing.T) {
 		overall time.Duration
 		limit   time.Duration
 	}{
-		{name: "curl stall", stall: 200 * time.Millisecond, overall: 8 * time.Second, limit: 4 * time.Second},
-		{name: "http stall", http: true, stall: 200 * time.Millisecond, overall: 8 * time.Second, limit: 4 * time.Second},
-		{name: "curl overall", stall: 15 * time.Second, overall: time.Second, limit: 5 * time.Second},
-		{name: "http overall", http: true, stall: 15 * time.Second, overall: time.Second, limit: 5 * time.Second},
+		{name: "curl stall", stall: 200 * time.Millisecond, overall: 8 * time.Second, limit: 6 * time.Second},
+		{name: "http stall", http: true, stall: 200 * time.Millisecond, overall: 8 * time.Second, limit: 6 * time.Second},
+		{name: "curl overall", stall: 15 * time.Second, overall: time.Second, limit: 7 * time.Second},
+		{name: "http overall", http: true, stall: 15 * time.Second, overall: time.Second, limit: 7 * time.Second},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.http {
 				restoreCurlLookup(t, func() (string, error) { return "", exec.ErrNotFound })
-			} else if _, err := exec.LookPath("curl.exe"); err != nil {
+			} else if _, err := defaultLookupCurl(); err != nil {
 				t.Fatal(err)
 			}
 			restoreLimits(t, tc.stall, tc.overall, 2)

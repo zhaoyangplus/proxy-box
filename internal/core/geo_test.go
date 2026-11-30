@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,7 +41,7 @@ func TestGeoFilesReadyNeedsBothSaneFiles(t *testing.T) {
 }
 
 func TestDownloadGeoSuccessThroughProxy(t *testing.T) {
-	if _, err := exec.LookPath("curl.exe"); err != nil {
+	if _, err := defaultLookupCurl(); err != nil {
 		t.Fatal(err)
 	}
 	restoreLimits(t, 5*time.Second, 20*time.Second, 3)
@@ -85,7 +84,7 @@ func TestDownloadGeoSuccessThroughProxy(t *testing.T) {
 }
 
 func TestDownloadGeoRejectsHTML(t *testing.T) {
-	if _, err := exec.LookPath("curl.exe"); err != nil {
+	if _, err := defaultLookupCurl(); err != nil {
 		t.Fatal(err)
 	}
 	restoreLimits(t, 5*time.Second, 20*time.Second, 2)
@@ -107,7 +106,7 @@ func TestDownloadGeoRejectsHTML(t *testing.T) {
 }
 
 func TestDownloadGeoRejectsShortFile(t *testing.T) {
-	if _, err := exec.LookPath("curl.exe"); err != nil {
+	if _, err := defaultLookupCurl(); err != nil {
 		t.Fatal(err)
 	}
 	restoreLimits(t, 5*time.Second, 20*time.Second, 2)
@@ -128,7 +127,7 @@ func TestDownloadGeoRejectsShortFile(t *testing.T) {
 }
 
 func TestDownloadGeoResumesAfterCut(t *testing.T) {
-	if _, err := exec.LookPath("curl.exe"); err != nil {
+	if _, err := defaultLookupCurl(); err != nil {
 		t.Fatal(err)
 	}
 	restoreLimits(t, 5*time.Second, 20*time.Second, 4)

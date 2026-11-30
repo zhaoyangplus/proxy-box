@@ -142,10 +142,10 @@ func useTempHome(t *testing.T) (cursor, antigravity, claude, codex string) {
 	t.Setenv("HOME", home)
 	configstore.SetBaseDir(filepath.Join(root, "box"))
 	t.Cleanup(func() { configstore.SetBaseDir("") })
-	return filepath.Join(roaming, "Cursor", "User", "settings.json"),
-		filepath.Join(roaming, "Antigravity", "User", "settings.json"),
-		filepath.Join(home, ".claude", "settings.json"),
-		filepath.Join(home, ".codex", ".env")
+	return CursorSettingsPath(),
+		AntigravitySettingsPath(),
+		ClaudeCodeSettingsPath(),
+		CodexEnvPath()
 }
 
 func writeFile(t *testing.T, path string, body []byte) {

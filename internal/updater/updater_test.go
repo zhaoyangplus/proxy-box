@@ -12,9 +12,17 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+func hostAssetName() string {
+	if names := releaseAssetNames(runtime.GOOS, runtime.GOARCH); len(names) > 0 {
+		return names[0]
+	}
+	return DefaultAssetName
+}
 
 func TestCompareVersions(t *testing.T) {
 	cases := []struct {
@@ -40,6 +48,8 @@ func TestCompareVersions(t *testing.T) {
 }
 
 func TestCheckLatest(t *testing.T) {
+	wantAsset := hostAssetName()
+	wantURL := "https://example.com/" + wantAsset
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/repos/zhaoyangplus/proxy-box/releases/latest" {
 			http.NotFound(w, r)
@@ -53,7 +63,7 @@ func TestCheckLatest(t *testing.T) {
 			PublishedAt: "2026-11-25T12:00:00Z",
 			Assets: []ghAsset{
 				{Name: "checksums.txt", Size: 128, BrowserDownloadURL: "https://example.com/checksums.txt"},
-				{Name: "ProxyBox.exe", Size: 8500000, BrowserDownloadURL: "https://example.com/ProxyBox.exe"},
+				{Name: wantAsset, Size: 8500000, BrowserDownloadURL: wantURL},
 			},
 		})
 	}))
@@ -69,10 +79,10 @@ func TestCheckLatest(t *testing.T) {
 	if !res.HasUpdate {
 		t.Fatalf("expected HasUpdate=true for v1.0.0 -> v1.2.0")
 	}
-	if res.AssetName != "ProxyBox.exe" || res.AssetSize != 8500000 {
+	if res.AssetName != wantAsset || res.AssetSize != 8500000 {
 		t.Fatalf("unexpected asset: %+v", res)
 	}
-	if res.DownloadURL != "https://example.com/ProxyBox.exe" {
+	if res.DownloadURL != wantURL {
 		t.Fatalf("unexpected downloadUrl: %s", res.DownloadURL)
 	}
 
@@ -169,7 +179,7 @@ func releaseBody(downloadURL, digest string, size int) string {
 		TagName: "v2.4.0",
 		Name:    "Proxy Box v2.4.0",
 		Assets: []ghAsset{{
-			Name:               "ProxyBox.exe",
+			Name:               hostAssetName(),
 			Size:               int64(size),
 			BrowserDownloadURL: downloadURL,
 			Digest:             digest,
@@ -342,14 +352,51 @@ func TestApplyDigestMismatchLeavesBinary(t *testing.T) {
 
 func TestApplyHappyPath(t *testing.T) {
 	dir := t.TempDir()
-	exe := filepath.Join(dir, "ProxyBox.exe")
+	var exe string
+	var payload, wantInstalled []byte
+	switch runtime.GOOS {
+	case "linux":
+		exe = filepath.Join(dir, "ProxyBox")
+		machine, err := elfMachine(runtime.GOARCH)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantInstalled = elfHeader(machine)
+		raw, err := os.ReadFile(tarGz(t, "ProxyBox", wantInstalled))
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload = raw
+	case "darwin":
+		exe = filepath.Join(dir, "ProxyBox.app", "Contents", "MacOS", "ProxyBox")
+		if err := os.MkdirAll(filepath.Dir(exe), 0755); err != nil {
+			t.Fatal(err)
+		}
+		cpu, err := machCPU(runtime.GOARCH)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantInstalled = machoHeader(cpu)
+		raw, err := os.ReadFile(writeZip(t, map[string][]byte{
+			"ProxyBox.app/Contents/MacOS/ProxyBox": wantInstalled,
+			"ProxyBox.app/Contents/Info.plist":     []byte("plist"),
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload = raw
+	default:
+		exe = filepath.Join(dir, "ProxyBox.exe")
+		payload = peBytes(0x33, 128)
+		wantInstalled = payload
+	}
 	original := peBytes(0x11, 80)
 	if err := os.WriteFile(exe, original, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	payload := peBytes(0x33, 128)
-	assetURL := "https://github.com/zhaoyangplus/proxy-box/releases/download/v2.4.0/ProxyBox.exe"
-	cdnURL := "https://release-assets.githubusercontent.com/github-production-release-asset/ProxyBox.exe"
+	assetName := hostAssetName()
+	assetURL := "https://github.com/zhaoyangplus/proxy-box/releases/download/v2.4.0/" + assetName
+	cdnURL := "https://release-assets.githubusercontent.com/github-production-release-asset/" + assetName
 	var spawned string
 	u := New("v1.0.0")
 	u.binaryPath = exe
@@ -381,7 +428,7 @@ func TestApplyHappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(got, payload) {
+	if !bytes.Equal(got, wantInstalled) {
 		t.Fatal("installed bytes do not match the release asset")
 	}
 	if spawned != exe {
