@@ -8,6 +8,8 @@
   var seenPort = null;
   var lastSig = "";
   var lastTargets = null;
+  var lastPort;
+  var lastBusyId = "";
 
   function rawTargets() {
     var snap = PB.state.snapshot;
@@ -33,21 +35,26 @@
     if (!rootEl || PB.current() !== "tools") return;
     var targets = viewTargets();
     var busyId = pending ? pending.id : "";
-    var sig = L.toolsSignature(targets, port(), busyId);
+    var nowPort = port();
+    var sig = L.toolsSignature(targets, nowPort, busyId);
     if (sig === lastSig && rootEl.querySelector && rootEl.querySelector(".tools")) return;
-    var changed = lastTargets ? L.diffTargets(lastTargets, targets, port(), busyId) : L.ORDER.slice();
+    var changed = lastTargets ? L.diffTargets(lastTargets, targets, lastPort, nowPort, lastBusyId, busyId) : L.ORDER.slice();
     if (lastSig && changed.length && changed.length < L.ORDER.length && rootEl.querySelector && rootEl.querySelector(".tool")) {
       var missed = false;
       for (var i = 0; i < changed.length; i++) if (!replaceTool(changed[i], targets, busyId)) missed = true;
       if (!missed) {
         lastSig = sig;
         lastTargets = targets;
+        lastPort = nowPort;
+        lastBusyId = busyId;
         return;
       }
     }
-    rootEl.innerHTML = L.pageHTML(targets, { port: port(), busyId: busyId });
+    rootEl.innerHTML = L.pageHTML(targets, { port: nowPort, busyId: busyId });
     lastSig = sig;
     lastTargets = targets;
+    lastPort = nowPort;
+    lastBusyId = busyId;
   }
 
   function replaceTool(id, targets, busyId) {

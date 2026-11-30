@@ -318,9 +318,10 @@
     return parts.join("\u0002");
   }
 
-  function diffSubs(prev, next, busy) {
+  function diffSubs(prev, next, prevBusy, nextBusy) {
     prev = prev || [];
     next = next || [];
+    if (arguments.length < 4) nextBusy = prevBusy;
     if (prev.length !== next.length) return { same: false, reorder: true, changed: [] };
     var changed = [];
     for (var i = 0; i < next.length; i++) {
@@ -329,7 +330,7 @@
       if (String(before.id == null ? "" : before.id) !== String(after.id == null ? "" : after.id)) {
         return { same: false, reorder: true, changed: [] };
       }
-      if (subSignature(before, busy) !== subSignature(after, busy)) changed.push(String(after.id == null ? "" : after.id));
+      if (subSignature(before, prevBusy) !== subSignature(after, nextBusy)) changed.push(String(after.id == null ? "" : after.id));
     }
     return { same: changed.length === 0, reorder: false, changed: changed };
   }

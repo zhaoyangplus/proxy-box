@@ -10,6 +10,31 @@
   var allBusy = false;
   var rootEl = null;
   var lastSig = "";
+  var lastBusy = Object.create(null);
+
+  function copySub(sub) {
+    var next = Object.assign({}, sub || {});
+    if (sub && sub.usage && typeof sub.usage === "object") next.usage = Object.assign({}, sub.usage);
+    return next;
+  }
+
+  function copySubs(src) {
+    return (src || []).map(copySub);
+  }
+
+  function copyBusy(src) {
+    var next = Object.create(null);
+    if (!src) return next;
+    Object.keys(src).forEach(function (key) {
+      if (src[key]) next[key] = true;
+    });
+    return next;
+  }
+
+  function rememberShown() {
+    shown = copySubs(list);
+    lastBusy = copyBusy(busy);
+  }
 
   function paintBadge() {
     var n = L.errorCount(list);
@@ -38,7 +63,7 @@
     if (!rootEl || PB.current() !== "subs") return;
     var sig = L.subsSignature(list, busy);
     if (sig === lastSig && rootEl.querySelector && rootEl.querySelector(".subs")) return;
-    var plan = L.diffSubs(shown, list, busy);
+    var plan = L.diffSubs(shown, list, lastBusy, busy);
     if (!plan.reorder && plan.changed.length && rootEl.querySelector && rootEl.querySelector(".sub-card")) {
       var now = Date.now();
       var missed = false;
@@ -58,13 +83,13 @@
       }
       if (!missed) {
         paintStats(now);
-        shown = list.slice();
+        rememberShown();
         lastSig = sig;
         return;
       }
     }
     rootEl.innerHTML = L.pageHTML(list, { now: Date.now(), busy: busy, loaded: loaded });
-    shown = list.slice();
+    rememberShown();
     lastSig = sig;
   }
 
@@ -190,19 +215,30 @@
     });
   }
 
+  function replaceEnabled(id, enabled) {
+    list = list.map(function (item) {
+      if (!item || String(item.id) !== String(id)) return item;
+      var copy = copySub(item);
+      copy.enabled = enabled;
+      return copy;
+    });
+  }
+
   function toggle(sub) {
     if (!sub || marked(sub.id)) return;
+    var id = sub.id;
+    var name = sub.name || "订阅";
     var next = !sub.enabled;
-    busy[sub.id] = true;
-    sub.enabled = next;
+    busy[id] = true;
+    replaceEnabled(id, next);
     show();
-    PB.api("PUT", "/api/subs", L.enabledPatch(sub.id, next)).then(function () {
-      PB.toast((next ? "已启用「" : "已停用「") + (sub.name || "订阅") + "」", { tone: next ? "ok" : "info" });
+    PB.api("PUT", "/api/subs", L.enabledPatch(id, next)).then(function () {
+      PB.toast((next ? "已启用「" : "已停用「") + name + "」", { tone: next ? "ok" : "info" });
     }).catch(function (err) {
-      sub.enabled = !next;
+      replaceEnabled(id, !next);
       PB.toast((err && err.message) || "保存失败", { tone: "err" });
     }).then(function () {
-      delete busy[sub.id];
+      delete busy[id];
       show();
     });
   }

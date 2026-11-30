@@ -37,29 +37,33 @@
     return '$env:HTTP_PROXY="' + proxy + '"; $env:HTTPS_PROXY="' + proxy + '"; $env:NO_PROXY="localhost,127.0.0.1"';
   }
 
+  function normalizeTarget(id, found) {
+    found = found || {};
+    var brand = BRANDS[id];
+    return {
+      id: id,
+      name: found.name || brand.name,
+      desc: brand.desc,
+      glyph: brand.glyph,
+      bg: brand.bg,
+      kind: brand.kind,
+      enabledByUser: !!found.enabledByUser,
+      running: !!found.running,
+      installed: !!found.installed,
+      http2Disabled: !!found.http2Disabled,
+      terminalEnvConfigured: !!found.terminalEnvConfigured,
+      settingsPath: found.settingsPath == null ? "" : String(found.settingsPath),
+      statusText: found.statusText == null ? "" : String(found.statusText)
+    };
+  }
+
   function orderedTargets(targets) {
     var byId = Object.create(null);
     (targets || []).forEach(function (target) {
       if (target && ORDER.indexOf(target.id) >= 0) byId[target.id] = target;
     });
     return ORDER.map(function (id) {
-      var found = byId[id] || {};
-      var brand = BRANDS[id];
-      return {
-        id: id,
-        name: found.name || brand.name,
-        desc: brand.desc,
-        glyph: brand.glyph,
-        bg: brand.bg,
-        kind: brand.kind,
-        enabledByUser: !!found.enabledByUser,
-        running: !!found.running,
-        installed: !!found.installed,
-        http2Disabled: !!found.http2Disabled,
-        terminalEnvConfigured: !!found.terminalEnvConfigured,
-        settingsPath: found.settingsPath == null ? "" : String(found.settingsPath),
-        statusText: found.statusText == null ? "" : String(found.statusText)
-      };
+      return normalizeTarget(id, byId[id] || {});
     });
   }
 
@@ -123,7 +127,17 @@
   }
 
   function targetSignature(target, port, busyId) {
-    var view = orderedTargets([target])[0];
+    var id = target && ORDER.indexOf(target.id) >= 0 ? target.id : "";
+    var view = id ? normalizeTarget(id, target) : {
+      id: "",
+      enabledByUser: false,
+      running: false,
+      installed: false,
+      http2Disabled: false,
+      terminalEnvConfigured: false,
+      settingsPath: "",
+      statusText: ""
+    };
     return [
       view.id, view.enabledByUser ? 1 : 0, view.running ? 1 : 0, view.installed ? 1 : 0,
       view.http2Disabled ? 1 : 0, view.terminalEnvConfigured ? 1 : 0, view.settingsPath,
@@ -137,12 +151,14 @@
     }).join("\u0002");
   }
 
-  function diffTargets(prev, next, port, busyId) {
+  function diffTargets(prev, next, prevPort, nextPort, prevBusyId, nextBusyId) {
     var before = orderedTargets(prev);
     var after = orderedTargets(next);
     var changed = [];
     for (var i = 0; i < after.length; i++) {
-      if (targetSignature(before[i], port, busyId) !== targetSignature(after[i], port, busyId)) changed.push(after[i].id);
+      if (targetSignature(before[i], prevPort, prevBusyId) !== targetSignature(after[i], nextPort, nextBusyId)) {
+        changed.push(after[i].id);
+      }
     }
     return changed;
   }
