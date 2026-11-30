@@ -67,6 +67,7 @@ build_arch() {
   mkdir -p "$pack"
   CGO_ENABLED=1 GOOS=linux GOARCH="$arch" go build -ldflags "-s -w -X main.appVersion=${version}" -o "$pack/ProxyBox" .
   chmod 755 "$pack/ProxyBox"
+  cp "$root/assets/icon-256.png" "$pack/proxy-box.png"
   cat > "$pack/proxy-box.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -74,6 +75,7 @@ Version=1.0
 Name=Proxy Box
 Comment=Local proxy workbench
 Exec=ProxyBox
+Icon=proxy-box.png
 Terminal=false
 Categories=Network;
 StartupNotify=true
@@ -87,7 +89,8 @@ EOF
 3. chmod 755 ProxyBox
 4. 运行 ./ProxyBox
 5. 没有 WebKitGTK 时，用浏览器界面：./ProxyBox --web
-6. 可选：把 proxy-box.desktop 复制到 ~/.local/share/applications/，并把 Exec 改成 ProxyBox 的绝对路径。
+6. 可选：把 proxy-box.desktop 和 proxy-box.png 放在同一目录，复制 desktop 文件到 ~/.local/share/applications/。
+   把 Exec 改成 ProxyBox 的绝对路径，把 Icon 改成 proxy-box.png 的绝对路径。
 EOF
   archive=$dist/ProxyBox-linux-$arch.tar.gz
   rm -f "$archive"

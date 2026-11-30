@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"sync"
 	"unsafe"
 
 	"github.com/jchv/go-webview2"
@@ -28,7 +29,72 @@ var (
 	procShowWindow          = user32.NewProc("ShowWindow")
 	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
 	procGetOpenFileNameW    = comdlg32.NewProc("GetOpenFileNameW")
+	procSetDpiContext       = user32.NewProc("SetProcessDpiAwarenessContext")
+	procSetDpiAware         = user32.NewProc("SetProcessDPIAware")
+	procGetDC               = user32.NewProc("GetDC")
+	procReleaseDC           = user32.NewProc("ReleaseDC")
+	procSystemParameters    = user32.NewProc("SystemParametersInfoW")
+	gdi32                   = windows.NewLazySystemDLL("gdi32.dll")
+	shcore                  = windows.NewLazySystemDLL("shcore.dll")
+	procGetDeviceCaps       = gdi32.NewProc("GetDeviceCaps")
+	procSetDpiAwareness     = shcore.NewProc("SetProcessDpiAwareness")
 )
+
+const (
+	logPixelsX                = 88
+	spiGetWorkArea            = 0x0030
+	processPerMonitorDPIAware = 2
+	dpiAwarenessPerMonitorV2  = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+	defaultWindowWidth        = 1180
+	defaultWindowHeight       = 780
+)
+
+var dpiOnce sync.Once
+
+func init() { enablePerMonitorV2() }
+
+func enablePerMonitorV2() {
+	dpiOnce.Do(func() {
+		if procSetDpiContext.Find() == nil {
+			ret, _, _ := procSetDpiContext.Call(dpiAwarenessPerMonitorV2)
+			if ret != 0 {
+				return
+			}
+		}
+		if procSetDpiAwareness.Find() == nil {
+			// S_OK is 0. Find already rejected a missing export, which also returns 0.
+			ret, _, _ := procSetDpiAwareness.Call(processPerMonitorDPIAware)
+			if ret == 0 {
+				return
+			}
+		}
+		if procSetDpiAware.Find() == nil {
+			procSetDpiAware.Call()
+		}
+	})
+}
+
+type winRect struct {
+	Left, Top, Right, Bottom int32
+}
+
+func primaryWindowSize(logicalW, logicalH int) (int, int) {
+	enablePerMonitorV2()
+	dpi := 96
+	hdc, _, _ := procGetDC.Call(0)
+	if hdc != 0 {
+		got, _, _ := procGetDeviceCaps.Call(hdc, logPixelsX)
+		procReleaseDC.Call(0, hdc)
+		if got > 0 {
+			dpi = int(got)
+		}
+	}
+	var area winRect
+	procSystemParameters.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&area)), 0)
+	workW := int(area.Right - area.Left)
+	workH := int(area.Bottom - area.Top)
+	return FitWindow(logicalW, logicalH, dpi, workW, workH)
+}
 
 type openFileNameW struct {
 	LStructSize       uint32
@@ -64,12 +130,14 @@ type winApp struct {
 func Native() bool { return true }
 
 func New(opt WindowOptions) (App, error) {
+	enablePerMonitorV2()
 	if opt.Width <= 0 {
-		opt.Width = 1180
+		opt.Width = defaultWindowWidth
 	}
 	if opt.Height <= 0 {
-		opt.Height = 780
+		opt.Height = defaultWindowHeight
 	}
+	opt.Width, opt.Height = primaryWindowSize(opt.Width, opt.Height)
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
 		AutoFocus: true,
@@ -78,6 +146,7 @@ func New(opt WindowOptions) (App, error) {
 			Title:  opt.Title,
 			Width:  uint(opt.Width),
 			Height: uint(opt.Height),
+			IconId: 1,
 			Center: true,
 		},
 	})
@@ -165,6 +234,7 @@ func (a *winApp) Handle() uintptr {
 }
 
 func Alert(title, message string, isError bool) {
+	enablePerMonitorV2()
 	style := uintptr(mbIconWarning)
 	if isError {
 		style = mbIconError

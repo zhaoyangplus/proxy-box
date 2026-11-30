@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"unsafe"
 
+	"proxy-box/internal/brandicon"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -21,6 +23,15 @@ const (
 	wmLButtonDblClk = 0x0203
 	wmRButtonUp     = 0x0205
 	wmEndSession    = 0x0016
+	wmDpiChanged    = 0x02E0
+
+	swpNoZOrder   = 0x0004
+	swpNoActivate = 0x0010
+	imageIcon     = 1
+	smCXIcon      = 11
+	smCYIcon      = 12
+	smCXSMIcon    = 49
+	smCYSMIcon    = 50
 
 	nifMessage = 0x00000001
 	nifIcon    = 0x00000002
@@ -70,6 +81,10 @@ var (
 	procCallWindowProcW     = user32.NewProc("CallWindowProcW")
 	procCreateIconIndirect  = user32.NewProc("CreateIconIndirect")
 	procSendMessageW        = user32.NewProc("SendMessageW")
+	procSetWindowPos        = user32.NewProc("SetWindowPos")
+	procLoadImageW          = user32.NewProc("LoadImageW")
+	procGetSystemMetrics    = user32.NewProc("GetSystemMetrics")
+	procMoveMemory          = kernel32.NewProc("RtlMoveMemory")
 	procShellNotifyIconW    = shell32.NewProc("Shell_NotifyIconW")
 	procCreateBitmap        = gdi32.NewProc("CreateBitmap")
 	procCreateDIBSection    = gdi32.NewProc("CreateDIBSection")
@@ -217,7 +232,7 @@ func (m *Manager) Start(tooltip string) {
 			0, 0, hInst, 0,
 		)
 		m.trayHwnd = hwnd
-		m.hIcon = createAppIcon()
+		_, m.hIcon = loadAppIcons()
 
 		var nid notifyIconDataW
 		nid.CbSize = uint32(unsafe.Sizeof(nid))
@@ -249,12 +264,17 @@ func (m *Manager) AttachMainWindow(hwnd uintptr) {
 	if hwnd == 0 {
 		return
 	}
+	big, small := loadAppIcons()
 	if m.hIcon == 0 {
-		m.hIcon = createAppIcon()
+		m.hIcon = small
 	}
-	const wmSetIcon = 0x0080
-	procSendMessageW.Call(hwnd, wmSetIcon, 0, m.hIcon)
-	procSendMessageW.Call(hwnd, wmSetIcon, 1, m.hIcon)
+	const (
+		wmSetIcon = 0x0080
+		iconSmall = 0
+		iconBig   = 1
+	)
+	procSendMessageW.Call(hwnd, wmSetIcon, iconBig, big)
+	procSendMessageW.Call(hwnd, wmSetIcon, iconSmall, small)
 
 	cb := syscall.NewCallback(mainSubclassWndProc)
 	orig, _, _ := procSetWindowLongPtrW.Call(hwnd, gwlpWndProc, cb)
@@ -314,6 +334,15 @@ func mainSubclassWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) uint
 		if wParam != 0 {
 			callShutdown()
 		}
+		return 0
+	}
+	if uMsg == wmDpiChanged && lParam != 0 {
+		var rect struct{ Left, Top, Right, Bottom int32 }
+		procMoveMemory.Call(uintptr(unsafe.Pointer(&rect)), lParam, unsafe.Sizeof(rect))
+		procSetWindowPos.Call(hwnd, 0,
+			uintptr(rect.Left), uintptr(rect.Top),
+			uintptr(rect.Right-rect.Left), uintptr(rect.Bottom-rect.Top),
+			swpNoZOrder|swpNoActivate)
 		return 0
 	}
 	if globalMgr != nil && uMsg == wmClose && !globalMgr.quitting {
@@ -442,13 +471,48 @@ func copyUTF16(dst []uint16, s string) {
 	dst[n] = 0
 }
 
-// createAppIcon renders a crisp 32x32 32-bit ARGB rounded gradient badge icon in memory.
-func createAppIcon() uintptr {
-	const size = 32
+func loadAppIcons() (big, small uintptr) {
+	hinst, _, _ := procGetModuleHandleW.Call(0)
+	cx, _, _ := procGetSystemMetrics.Call(smCXIcon)
+	cy, _, _ := procGetSystemMetrics.Call(smCYIcon)
+	sx, _, _ := procGetSystemMetrics.Call(smCXSMIcon)
+	sy, _, _ := procGetSystemMetrics.Call(smCYSMIcon)
+	big = loadResourceIcon(hinst, cx, cy)
+	small = loadResourceIcon(hinst, sx, sy)
+	if big == 0 {
+		big = createBrandIcon(metricOr(cx, 32))
+	}
+	if small == 0 {
+		small = createBrandIcon(metricOr(sy, 16))
+	}
+	return big, small
+}
+
+func metricOr(v uintptr, fallback int) int {
+	if v == 0 {
+		return fallback
+	}
+	return int(v)
+}
+
+func loadResourceIcon(instance, cx, cy uintptr) uintptr {
+	if instance == 0 {
+		return 0
+	}
+	h, _, _ := procLoadImageW.Call(instance, 1, imageIcon, cx, cy, 0)
+	return h
+}
+
+// createBrandIcon renders the sidebar mark when the exe has no embedded icon.
+func createBrandIcon(size int) uintptr {
+	if size < 16 {
+		size = 16
+	}
+	img := brandicon.Draw(size)
 	bih := bitmapInfoHeader{
 		BiSize:        uint32(unsafe.Sizeof(bitmapInfoHeader{})),
-		BiWidth:       size,
-		BiHeight:      -size, // top-down DIB
+		BiWidth:       int32(size),
+		BiHeight:      -int32(size), // top-down DIB
 		BiPlanes:      1,
 		BiBitCount:    32,
 		BiCompression: 0, // BI_RGB
@@ -461,30 +525,15 @@ func createAppIcon() uintptr {
 
 	pixels := unsafe.Slice((*uint32)(bits), size*size)
 	for y := 0; y < size; y++ {
+		row := img.Pix[y*img.Stride:]
 		for x := 0; x < size; x++ {
-			// Rounded rect check (radius 7)
-			if !insideRoundedRect(x, y, size, size, 7) {
-				pixels[y*size+x] = 0x00000000
-				continue
-			}
-			// Forest-emerald diagonal gradient (#1A4B33 -> #103222) matching brand logo
-			t := float64(x+y) / float64(2*size)
-			r := uint32(26*(1-t) + 16*t)
-			g := uint32(75*(1-t) + 50*t)
-			b := uint32(51*(1-t) + 34*t)
-			bg := (uint32(0xFF) << 24) | (r << 16) | (g << 8) | b
-
-			// Draw lime-green (#C4F269) lightning glyph in center
-			if isLightningPixel(x, y) {
-				pixels[y*size+x] = 0xFFC4F269
-			} else {
-				pixels[y*size+x] = bg
-			}
+			i := x * 4
+			pixels[y*size+x] = uint32(row[i+3])<<24 | uint32(row[i])<<16 | uint32(row[i+1])<<8 | uint32(row[i+2])
 		}
 	}
 
-	maskBytes := make([]byte, (size*size)/8)
-	hMask, _, _ := procCreateBitmap.Call(size, size, 1, 1, uintptr(unsafe.Pointer(&maskBytes[0])))
+	maskBytes := make([]byte, ((size+31)/32)*4*size)
+	hMask, _, _ := procCreateBitmap.Call(uintptr(size), uintptr(size), 1, 1, uintptr(unsafe.Pointer(&maskBytes[0])))
 
 	ii := iconInfo{
 		FIcon:    1,
@@ -499,51 +548,4 @@ func createAppIcon() uintptr {
 		procDeleteObject.Call(hColor)
 	}
 	return hIcon
-}
-
-func insideRoundedRect(x, y, w, h, rad int) bool {
-	if x < 1 || y < 1 || x >= w-1 || y >= h-1 {
-		return false
-	}
-	cx, cy := x, y
-	if x < rad+1 {
-		cx = rad + 1
-	} else if x > w-rad-2 {
-		cx = w - rad - 2
-	}
-	if y < rad+1 {
-		cy = rad + 1
-	} else if y > h-rad-2 {
-		cy = h - rad - 2
-	}
-	dx := x - cx
-	dy := y - cy
-	return dx*dx+dy*dy <= rad*rad
-}
-
-func isLightningPixel(x, y int) bool {
-	// Stylized bolt polygon inside 32x32 icon
-	// Upper half (y: 6..17): slanted bar from (18,6) down-left to (9,17)
-	if y >= 6 && y <= 17 {
-		left := 18 - (y-6)*9/11
-		right := left + 5
-		if y >= 15 {
-			right = 22
-		}
-		if x >= left && x <= right {
-			return true
-		}
-	}
-	// Lower half (y: 15..25): slanted bar from (14,15) down-left to (13,25)
-	if y >= 15 && y <= 25 {
-		right := 22 - (y-15)*9/10
-		left := right - 5
-		if y <= 17 {
-			left = 10
-		}
-		if x >= left && x <= right {
-			return true
-		}
-	}
-	return false
 }

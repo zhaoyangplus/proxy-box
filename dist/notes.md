@@ -1,3 +1,7 @@
+# Proxy Box v3.0.1
+
+v3.0.1 修了 Windows 在 125% 到 200% 缩放下界面发糊的问题，并给 Windows、macOS、Linux 和浏览器标签使用同一枚深绿徽标。
+
 # Proxy Box v3.0.0
 
 按本机系统下载对应压缩包。校验和见同一次 Release 里的 `SHA256SUMS.txt`。
