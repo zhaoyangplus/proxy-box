@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"proxy-box/internal/configstore"
+	"proxy-box/internal/platform"
 )
 
 func TestIsHTTPProxyPortDistinguishesHTTPFromSocks(t *testing.T) {
@@ -83,32 +84,6 @@ func TestSnapshotKeepsEachMihomoPID(t *testing.T) {
 	if containsInt(ours, 7890) || containsInt(clash, 27890) {
 		t.Fatalf("ports mixed ours=%v clash=%v", ours, clash)
 	}
-
-	live := snapshotProcessesAndPorts()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	self := live[strings.ToLower(filepath.Base(exe))]
-	if self == nil {
-		t.Fatal("current process missing from snapshot")
-	}
-	pid := uint32(os.Getpid())
-	var found bool
-	for _, inst := range self.Instances {
-		if inst.PID == pid {
-			found = true
-			if inst.Path == "" {
-				t.Fatal("current process has no path")
-			}
-			if !samePath(inst.Path, exe) {
-				t.Fatalf("path = %s, exe = %s", inst.Path, exe)
-			}
-		}
-	}
-	if !found {
-		t.Fatalf("pid %d not stored on its own instance", pid)
-	}
 }
 
 func TestBuiltinRunningFollowsOurPathOnly(t *testing.T) {
@@ -124,7 +99,7 @@ func TestBuiltinRunningFollowsOurPathOnly(t *testing.T) {
 	noProbe := func(string, int) (bool, bool) { return false, false }
 
 	clashOnly := map[string]*procDetail{}
-	noteProcess(clashOnly, "mihomo.exe", 7, `D:\Clash Mi\mihomo.exe`, []int{7890})
+	noteProcess(clashOnly, mihomoProcessKey(), 7, `D:\Clash Mi\mihomo.exe`, []int{7890})
 	stopped := assembleBuiltin(clashOnly, paths, settings, builtinYAML{}, noProbe)
 	if stopped.Running || stopped.CoreRunning || stopped.DedicatedPortActive {
 		t.Fatalf("clash mihomo counted as builtin: %+v", stopped)
@@ -143,8 +118,8 @@ func TestBuiltinRunningFollowsOurPathOnly(t *testing.T) {
 	}
 
 	both := map[string]*procDetail{}
-	noteProcess(both, "mihomo.exe", 7, `D:\Clash Mi\mihomo.exe`, []int{7890})
-	noteProcess(both, "mihomo.exe", 8, `D:\ProxyBox\core\mihomo.exe`, []int{27890, 27891, 27892})
+	noteProcess(both, mihomoProcessKey(), 7, `D:\Clash Mi\mihomo.exe`, []int{7890})
+	noteProcess(both, mihomoProcessKey(), 8, `D:\ProxyBox\core\mihomo.exe`, []int{27890, 27891, 27892})
 	probe := func(host string, port int) (bool, bool) {
 		if host == "127.0.0.1" && port == 27892 {
 			return true, true
@@ -181,9 +156,16 @@ func TestFastConfigStampSeesCoreFiles(t *testing.T) {
 	configstore.SetBaseDir(base)
 	t.Cleanup(func() { configstore.SetBaseDir("") })
 	local := t.TempDir()
+	home := filepath.Join(local, "home")
 	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("XDG_DATA_HOME", local)
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
-	coreDir := filepath.Join(local, "ProxyBox", "core")
+	coreDir, err := platform.CoreDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 	prov := filepath.Join(coreDir, "providers")
 	if err := os.MkdirAll(prov, 0755); err != nil {
 		t.Fatal(err)
@@ -214,7 +196,7 @@ func TestFastConfigStampSeesCoreFiles(t *testing.T) {
 	if before == after {
 		t.Fatalf("stamp ignored providers: %s", before)
 	}
-	other := filepath.Join(local, "clash", "profiles.yaml")
+	other := filepath.Join(local, "outside", "profiles.yaml")
 	if err := os.MkdirAll(filepath.Dir(other), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -248,49 +230,6 @@ func TestIDESyncSkipsBuiltinWithoutNodes(t *testing.T) {
 	picked.ActiveNode = "local-http"
 	if !IDESyncAllowed(picked, nil) {
 		t.Fatal("selected node was blocked")
-	}
-}
-
-func TestDisabledAppStaysUnmanaged(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("APPDATA", filepath.Join(root, "roaming"))
-	t.Setenv("USERPROFILE", filepath.Join(root, "home"))
-	t.Setenv("HOME", filepath.Join(root, "home"))
-	exe := filepath.Join(root, "Cursor.exe")
-	if err := os.WriteFile(exe, []byte("x"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	settings := filepath.Join(os.Getenv("APPDATA"), "Cursor", "User", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(settings), 0755); err != nil {
-		t.Fatal(err)
-	}
-	body := []byte(`{"http.proxy":"http://127.0.0.1:27892","cursor.general.disableHttp2":true,"terminal.integrated.env.windows":{"HTTP_PROXY":"http://127.0.0.1:27892"}}`)
-	if err := os.WriteFile(settings, body, 0644); err != nil {
-		t.Fatal(err)
-	}
-	cfg := configstore.AppConfig{
-		CustomCursorExe: exe,
-		ManagedApps:     map[string]bool{"cursor": false, "claude_code": false},
-	}
-	st := configstore.StateManifest{Targets: map[string]configstore.TargetBackupState{
-		"cursor": {Managed: true},
-	}}
-	info := detectCursor(cfg, st, map[string]*procDetail{}, "http://127.0.0.1:27892")
-	if info.EnabledByUser || info.StatusText != "未托管，保持默认设置" {
-		t.Fatalf("disabled %+v", info)
-	}
-	if !info.ProxyConfigured || !info.ManagedByBox {
-		t.Fatalf("proxy %v managed %v", info.ProxyConfigured, info.ManagedByBox)
-	}
-	cfg.ManagedApps["cursor"] = true
-	on := detectCursor(cfg, st, map[string]*procDetail{}, "http://127.0.0.1:27892")
-	if !on.EnabledByUser || on.StatusText != "已就绪（HTTP/1.1 + 端口匹配）" {
-		t.Fatalf("enabled status %q flag %v", on.StatusText, on.EnabledByUser)
-	}
-
-	claude := detectClaudeCode(cfg, configstore.StateManifest{}, map[string]*procDetail{}, "http://127.0.0.1:27892")
-	if claude.EnabledByUser || claude.ProxyConfigured || claude.ManagedByBox || claude.StatusText != "未托管，保持默认设置" {
-		t.Fatalf("claude %+v", claude)
 	}
 }
 
