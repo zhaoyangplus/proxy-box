@@ -170,3 +170,27 @@ test("subscription signature stays put until a visible field changes", function 
   assert.deepEqual(S.diffSubs(list, copy, {}), { same: false, reorder: false, changed: ["a"] });
   assert.equal(S.diffSubs(list, [{ id: "b", name: "乙", enabled: true }], {}).reorder, true);
 });
+
+test("subscription diff uses the busy map from each side", function () {
+  const card = { id: "a", name: "甲", url: "https://example.test/a", enabled: true, nodeCount: 2 };
+  const other = { id: "b", name: "乙", url: "https://example.test/b", enabled: true, nodeCount: 1 };
+  const prev = [card, other];
+  const next = [Object.assign({}, card), Object.assign({}, other)];
+  assert.deepEqual(S.diffSubs(prev, next, { a: true }, {}), {
+    same: false,
+    reorder: false,
+    changed: ["a"]
+  });
+  assert.deepEqual(S.diffSubs(prev, next, {}, { a: true }), {
+    same: false,
+    reorder: false,
+    changed: ["a"]
+  });
+  const toggled = [Object.assign({}, card, { enabled: false }), Object.assign({}, other)];
+  assert.deepEqual(S.diffSubs(prev, toggled, {}, { a: true }), {
+    same: false,
+    reorder: false,
+    changed: ["a"]
+  });
+  assert.deepEqual(S.diffSubs(prev, next, {}, {}).changed, []);
+});

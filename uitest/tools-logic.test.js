@@ -87,7 +87,26 @@ test("tool signatures change only the apps whose fields changed", function () {
   const saved = [{ id: "cursor", enabledByUser: true, running: false, settingsPath: "C:\\c.json" }];
   const same = [{ settingsPath: "C:\\c.json", running: false, enabledByUser: true, id: "cursor" }];
   assert.equal(T.toolsSignature(saved, 27892, ""), T.toolsSignature(same, 27892, ""));
-  assert.deepEqual(T.diffTargets(saved, same, 27892, ""), []);
+  assert.deepEqual(T.diffTargets(saved, same, 27892, 27892, "", ""), []);
   const next = [{ id: "cursor", enabledByUser: false, running: true, settingsPath: "C:\\c.json" }];
-  assert.deepEqual(T.diffTargets(saved, next, 27892, ""), ["cursor"]);
+  assert.deepEqual(T.diffTargets(saved, next, 27892, 27892, "", ""), ["cursor"]);
+});
+
+["cursor", "antigravity", "claude_code", "codex"].forEach(function (id) {
+  test(id + " signature follows that app and its busy flag", function () {
+    const off = [{ id: id, enabledByUser: false, running: false, settingsPath: id + ".json" }];
+    const on = [{ id: id, enabledByUser: true, running: true, settingsPath: id + ".json", statusText: "已就绪", http2Disabled: true }];
+    assert.notEqual(T.toolsSignature(off, 27892, ""), T.toolsSignature(on, 27892, ""));
+    assert.deepEqual(T.diffTargets(off, on, 27892, 27892, "", ""), [id]);
+    assert.deepEqual(T.diffTargets(on, on, 27892, 27892, id, ""), [id]);
+    assert.deepEqual(T.diffTargets(on, on, 27892, 27892, "", id), [id]);
+  });
+});
+
+test("an AI port change marks every tool card", function () {
+  const apps = ["cursor", "antigravity", "claude_code", "codex"];
+  const enabled = apps.map(function (id) {
+    return { id: id, enabledByUser: true, settingsPath: id + ".json" };
+  });
+  assert.deepEqual(T.diffTargets(enabled, enabled, 27892, 27893, "", ""), apps);
 });

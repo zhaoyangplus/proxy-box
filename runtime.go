@@ -93,7 +93,9 @@ func (a *appRuntime) handleCoreExit() {
 		return
 	}
 	if a.restore != nil {
+		a.shutdownMu.Lock()
 		_ = a.restore()
+		a.shutdownMu.Unlock()
 	}
 	_ = configstore.UpdateCoreSettings(func(settings *configstore.CoreSettings) error {
 		settings.SystemProxy = false

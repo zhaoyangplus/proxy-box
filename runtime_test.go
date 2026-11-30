@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -230,6 +231,71 @@ func TestCoreCrashRestoresProxyWithoutFiringOnStop(t *testing.T) {
 		}
 	default:
 		t.Fatal("crash did not broadcast")
+	}
+}
+
+func TestCoreExitRestoreWaitsForShutdownLock(t *testing.T) {
+	useTempConfig(t)
+	settings, err := configstore.LoadCoreSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.SystemProxy = true
+	if err := configstore.SaveCoreSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var restores atomic.Int32
+	fc := &fakeCore{running: true, ports: core.Ports{Mixed: 27890}}
+	rt := &appRuntime{
+		core: fc,
+		setProxy: func(string, int, string) error {
+			close(entered)
+			<-release
+			return nil
+		},
+		restore: func() error {
+			restores.Add(1)
+			return nil
+		},
+	}
+	go func() {
+		_ = rt.enableSystemProxy(context.Background(), 27890)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("system proxy enable did not take shutdownMu")
+	}
+	done := make(chan struct{})
+	go func() {
+		rt.handleCoreExit()
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("core exit restored the proxy while enableSystemProxy held shutdownMu")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if restores.Load() != 0 {
+		t.Fatalf("restore ran while shutdownMu was held: %d", restores.Load())
+	}
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("core exit restore did not finish after shutdownMu was released")
+	}
+	if restores.Load() != 1 {
+		t.Fatalf("restores %d", restores.Load())
+	}
+	stored, err := configstore.LoadCoreSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.SystemProxy {
+		t.Fatal("system proxy stayed on after the core exited")
 	}
 }
 
