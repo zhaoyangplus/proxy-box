@@ -1,5 +1,7 @@
-// Package sysproxy sets and restores the Windows per-user system proxy.
-// The backup file stores the previous Internet Settings values for RecoverIfStale.
+// Package sysproxy sets and restores the system proxy.
+// Windows writes the per-user Internet Settings registry.
+// macOS and Linux call the desktop tools. Each platform stores the previous
+// values in sysproxy-backup.json so RecoverIfStale can put them back.
 package sysproxy
 
 import (
@@ -86,51 +88,6 @@ func BackupPath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, backupName), nil
-}
-
-var (
-	liveOnce sync.Once
-	live     *Client
-	liveErr  error
-)
-
-func liveClient() (*Client, error) {
-	liveOnce.Do(func() {
-		path, err := BackupPath()
-		if err != nil {
-			liveErr = err
-			return
-		}
-		live = New(windowsRegistry{}, internetSetOption, path)
-	})
-	return live, liveErr
-}
-
-// Set enables the live Windows system proxy.
-func Set(host string, port int, bypass string) error {
-	c, err := liveClient()
-	if err != nil {
-		return err
-	}
-	return c.Set(host, port, bypass)
-}
-
-// Restore puts back the live Windows system proxy.
-func Restore() error {
-	c, err := liveClient()
-	if err != nil {
-		return err
-	}
-	return c.Restore()
-}
-
-// RecoverIfStale heals a leftover live backup when the core is not running.
-func RecoverIfStale(coreRunning bool) error {
-	c, err := liveClient()
-	if err != nil {
-		return err
-	}
-	return c.RecoverIfStale(coreRunning)
 }
 
 // Set writes ProxyEnable=1, ProxyServer=host:port, and ProxyOverride=bypass,
