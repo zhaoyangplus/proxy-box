@@ -3,7 +3,6 @@ package updater
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
@@ -13,15 +12,12 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
-
-	"golang.org/x/sys/windows"
 )
 
 const (
@@ -30,7 +26,7 @@ const (
 	DefaultAssetName = "ProxyBox.exe"
 	defaultAPIBase   = "https://api.github.com"
 
-	errNoAsset  = "未找到可下载的 Windows 程序附件，请前往 GitHub Releases 手动下载"
+	errNoAsset  = "未找到可下载的更新附件，请前往 GitHub Releases 手动下载"
 	errNoDigest = "该版本没有提供 SHA-256 摘要，已拒绝应用内更新。请前往 GitHub Releases 页面手动下载"
 )
 
@@ -97,7 +93,7 @@ type ReleaseAsset struct {
 	Digest  []byte
 }
 
-// Updater checks GitHub Releases and performs atomic in-place Windows binary upgrades.
+// Updater checks GitHub Releases and replaces the running program in place.
 type Updater struct {
 	CurrentVersion string
 	AssetName      string
@@ -116,9 +112,13 @@ func New(currentVersion string) *Updater {
 	if strings.TrimSpace(currentVersion) == "" {
 		currentVersion = "v1.0.0"
 	}
+	assetName := DefaultAssetName
+	if names := releaseAssetNames(runtime.GOOS, runtime.GOARCH); len(names) > 0 {
+		assetName = names[0]
+	}
 	return &Updater{
 		CurrentVersion: currentVersion,
-		AssetName:      DefaultAssetName,
+		AssetName:      assetName,
 		APIBaseURL:     defaultAPIBase,
 		progress: DownloadProgress{
 			Status:         "idle",
@@ -172,6 +172,12 @@ func CleanupOldBinary() {
 			_ = os.Remove(candidate)
 		}
 	}
+	if runtime.GOOS == "darwin" {
+		if app := bundlePath(exePath); app != "" {
+			_ = os.RemoveAll(app + ".old")
+			_ = os.RemoveAll(app + ".new")
+		}
+	}
 }
 
 // CheckLatest queries GitHub Releases API for the latest published release.
@@ -205,7 +211,7 @@ func (u *Updater) CheckLatest(ctx context.Context, proxyURL string) (*CheckResul
 		return nil, fmt.Errorf("解析 Release 信息失败: %w", err)
 	}
 
-	asset := selectWindowsAsset(rel.Assets, u.AssetName)
+	asset := selectReleaseAsset(rel.Assets, releaseAssetNames(runtime.GOOS, runtime.GOARCH))
 	releaseName := strings.TrimSpace(rel.Name)
 	if releaseName == "" {
 		releaseName = rel.TagName
@@ -282,7 +288,7 @@ func releaseAssetFromCheck(res *CheckResult) (ReleaseAsset, error) {
 	}, nil
 }
 
-// DownloadAndApply downloads asset, checks the PE header, size, and SHA-256, then replaces the running binary.
+// DownloadAndApply downloads the checked asset, verifies the digest and platform magic, then replaces the running program.
 func (u *Updater) DownloadAndApply(
 	ctx context.Context,
 	asset ReleaseAsset,
@@ -358,6 +364,14 @@ func (u *Updater) DownloadAndApply(
 	}
 
 	newPath := exePath + ".new"
+	if runtime.GOOS != "windows" {
+		staged, serr := os.CreateTemp("", "proxybox-update-*")
+		if serr != nil {
+			return fail(fmt.Errorf("无法写入临时文件: %w", serr))
+		}
+		newPath = staged.Name()
+		_ = staged.Close()
+	}
 	_ = os.Remove(newPath)
 	outFile, err := os.OpenFile(newPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
 	if err != nil {
@@ -429,18 +443,33 @@ func (u *Updater) DownloadAndApply(
 		Message:         "下载完成，正在校验文件完整性并替换程序...",
 	}, onProgress)
 
-	if err := validatePEFile(newPath, expectedSize); err != nil {
+	switch runtime.GOOS {
+	case "windows":
+		if err := validatePEFile(newPath, expectedSize); err != nil {
+			_ = os.Remove(newPath)
+			return fail(err)
+		}
+		if err := rejectBadDigest(hasher.Sum(nil), asset.Digest); err != nil {
+			_ = os.Remove(newPath)
+			return fail(err)
+		}
+		if err := replaceExecutable(exePath, newPath); err != nil {
+			_ = os.Remove(newPath)
+			return fail(fmt.Errorf("替换可执行文件失败: %w", err))
+		}
+	case "linux":
+		if err := applyLinux(exePath, newPath, expectedSize, hasher.Sum(nil), asset.Digest); err != nil {
+			_ = os.Remove(newPath)
+			return fail(err)
+		}
+	case "darwin":
+		if err := applyDarwin(exePath, newPath, expectedSize, hasher.Sum(nil), asset.Digest); err != nil {
+			_ = os.Remove(newPath)
+			return fail(err)
+		}
+	default:
 		_ = os.Remove(newPath)
-		return fail(err)
-	}
-	if subtle.ConstantTimeCompare(hasher.Sum(nil), asset.Digest) != 1 {
-		_ = os.Remove(newPath)
-		return fail(errors.New("下载文件的 SHA-256 与发布摘要不一致，已中止更新"))
-	}
-
-	if err := replaceExecutable(exePath, newPath); err != nil {
-		_ = os.Remove(newPath)
-		return fail(fmt.Errorf("替换可执行文件失败: %w", err))
+		return fail(fmt.Errorf("不支持在 %s/%s 上应用内更新", runtime.GOOS, runtime.GOARCH))
 	}
 
 	u.setProgress(DownloadProgress{
@@ -537,12 +566,7 @@ func (u *Updater) spawn(exePath string) error {
 	if u.spawnFn != nil {
 		return u.spawnFn(exePath)
 	}
-	cmd := exec.Command(exePath, "--restarted")
-	cmd.Dir = filepath.Dir(exePath)
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
-	}
-	return cmd.Start()
+	return spawnUpdated(exePath)
 }
 
 func allowedGitHubURL(u *url.URL) error {
@@ -594,11 +618,8 @@ func validatePEFile(path string, expectedSize int64) error {
 	if err != nil {
 		return fmt.Errorf("校验更新文件失败: %w", err)
 	}
-	if info.Size() < 64 {
-		return fmt.Errorf("下载文件异常过小（%d 字节），已中止更新", info.Size())
-	}
-	if expectedSize > 0 && info.Size() != expectedSize {
-		return fmt.Errorf("下载文件大小不匹配（预期 %d 字节，实际 %d 字节），请重试", expectedSize, info.Size())
+	if err := checkDownloadSize(info.Size(), expectedSize); err != nil {
+		return err
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -629,29 +650,6 @@ func replaceExecutable(exePath, newPath string) error {
 		return fmt.Errorf("写入新版本程序失败: %w", err)
 	}
 	return nil
-}
-
-func selectWindowsAsset(assets []ghAsset, preferredName string) ghAsset {
-	prefLower := strings.ToLower(strings.TrimSpace(preferredName))
-	if prefLower != "" {
-		for _, a := range assets {
-			if strings.ToLower(strings.TrimSpace(a.Name)) == prefLower {
-				return a
-			}
-		}
-	}
-	for _, a := range assets {
-		lower := strings.ToLower(a.Name)
-		if strings.HasSuffix(lower, ".exe") && strings.Contains(lower, "proxy") {
-			return a
-		}
-	}
-	for _, a := range assets {
-		if strings.HasSuffix(strings.ToLower(a.Name), ".exe") {
-			return a
-		}
-	}
-	return ghAsset{}
 }
 
 // CompareVersions compares two semantic version strings (e.g. "v1.0.0" vs "v1.2.0").
