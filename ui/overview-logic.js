@@ -32,6 +32,12 @@
       .replace(/'/g, "&#39;");
   }
 
+  function importLabel(platform) {
+    var U = util();
+    if (U && U.coreImportLabel) return U.coreImportLabel(platform);
+    return "导入 mihomo.exe / .zip";
+  }
+
   function ic(name) {
     var U = util();
     if (U && U.ic) return U.ic(name);
@@ -363,7 +369,7 @@
     var error = hero.error
       ? '<div class="hero-err"><div class="notice warn">' + ic("warn") + "<span>" + esc(hero.error) + "</span></div></div>"
       : "";
-    var importBtn = hero.showImport ? '<button type="button" class="btn sm" id="ovImport">导入 mihomo.exe / .zip</button>' : "";
+    var importBtn = hero.showImport ? '<button type="button" class="btn sm" id="ovImport">' + esc(importLabel(model.platform)) + "</button>" : "";
     var retry = geo.retry ? '<button type="button" class="btn sm" id="ovGeoRetry">重试</button>' : "";
     var subs = model.subs || { state: "error", text: "暂时无法读取订阅" };
     var soon = "";

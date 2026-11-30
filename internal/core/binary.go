@@ -3,6 +3,7 @@ package core
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -16,27 +17,23 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/sys/windows"
+	"proxy-box/internal/platform"
 )
 
 const (
-	AssetName   = "mihomo-windows-amd64-compatible-v1.19.34.zip"
-	AssetSHA256 = "cd6738d4648cc1a5f48049a1343b697ab510889d648f045c5c780fc1ab443a79"
-	AssetSize   = 22417383
-	AssetURL    = "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/" + AssetName
-
-	BinaryFileName = "mihomo.exe"
 	ConfigFileName = "config.yaml"
 	LogFileName    = "mihomo.log"
 
 	maxAssetBytes = 64 << 20
-	maxEXEBytes   = 96 << 20
 )
+
+var maxEXEBytes int64 = 96 << 20
 
 var (
 	ErrHashMismatch = errors.New("sha256 mismatch")
@@ -44,30 +41,40 @@ var (
 
 	currentExecutable = os.Executable
 	assetURL          = AssetURL
-	lookupCurl        = func() (string, error) { return exec.LookPath("curl.exe") }
+	lookupCurl        = defaultLookupCurl
 	downloadStall     = 30 * time.Second
 	downloadOverall   = 15 * time.Minute
 	downloadAttempts  = 8
 )
+
+func defaultLookupCurl() (string, error) {
+	name := "curl"
+	if runtime.GOOS == "windows" {
+		name = "curl.exe"
+	}
+	return exec.LookPath(name)
+}
 
 var downloadResumes atomic.Int64
 
 // ProgressFunc reports bytes written. total is the response length, or AssetSize when the response omits it.
 type ProgressFunc func(downloaded, total int64)
 
-// EnsureBinary returns a mihomo.exe to run.
-// It checks beside the current executable, then coreDir/mihomo.exe,
-// then %LOCALAPPDATA%\ProxyBox\core\mihomo.exe, then each reachable proxy URL,
-// then a direct download.
-// A downloaded zip must match AssetSHA256 and the exe inside must start with MZ.
+// EnsureBinary returns the mihomo binary for this OS and architecture.
+// It checks beside the current executable, then coreDir, then platform.CoreDir,
+// then each reachable proxy URL, then a direct download.
+// A downloaded archive must match AssetSHA256, and the binary must match this platform.
 func EnsureBinary(ctx context.Context, coreDir string, proxyURLs []string, onProgress ProgressFunc) (string, error) {
+	if !haveCore {
+		return "", fmt.Errorf("no mihomo asset for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
 	if p, ok := siblingBinary(); ok {
 		return p, nil
 	}
 	if p, ok := validLocalBinary(filepath.Join(coreDir, BinaryFileName)); ok {
 		return p, nil
 	}
-	if p, ok := localAppDataBinary(); ok {
+	if p, ok := platformCoreBinary(); ok {
 		return p, nil
 	}
 	if err := os.MkdirAll(coreDir, 0755); err != nil {
@@ -99,28 +106,15 @@ func EnsureBinary(ctx context.Context, coreDir string, proxyURLs []string, onPro
 	return path, nil
 }
 
-// ImportBinary copies a user-chosen .exe or .zip into coreDir/mihomo.exe after checking MZ.
+// ImportBinary copies a user-chosen binary into coreDir.
+// Windows accepts .exe and .zip. Other systems accept a bare binary, .gz, and .zip, and chmod 0755.
 func ImportBinary(srcPath, coreDir string) (string, error) {
 	if err := os.MkdirAll(coreDir, 0755); err != nil {
 		return "", err
 	}
 	dest := filepath.Join(coreDir, BinaryFileName)
-	switch strings.ToLower(filepath.Ext(srcPath)) {
-	case ".exe":
-		f, err := os.Open(srcPath)
-		if err != nil {
-			return "", err
-		}
-		defer f.Close()
-		if err := installEXE(dest, f); err != nil {
-			return "", err
-		}
-	case ".zip":
-		if err := extractMihomo(srcPath, dest); err != nil {
-			return "", err
-		}
-	default:
-		return "", fmt.Errorf("import %s: want .exe or .zip", filepath.Base(srcPath))
+	if err := importSource(srcPath, dest); err != nil {
+		return "", err
 	}
 	abs, err := filepath.Abs(dest)
 	if err != nil {
@@ -129,20 +123,63 @@ func ImportBinary(srcPath, coreDir string) (string, error) {
 	return abs, nil
 }
 
+func importSource(srcPath, dest string) error {
+	switch strings.ToLower(filepath.Ext(srcPath)) {
+	case ".zip":
+		return extractZip(srcPath, dest)
+	case ".gz":
+		if runtime.GOOS == "windows" {
+			return importExtError(srcPath)
+		}
+		return extractGz(srcPath, dest)
+	default:
+		if runtime.GOOS == "windows" && strings.ToLower(filepath.Ext(srcPath)) != ".exe" {
+			return importExtError(srcPath)
+		}
+		return installFile(srcPath, dest)
+	}
+}
+
+func importExtError(srcPath string) error {
+	return fmt.Errorf("import %s: want .exe or .zip", filepath.Base(srcPath))
+}
+
+func installFile(src, dest string) error {
+	f, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return installBinary(dest, f)
+}
+
 func siblingBinary() (string, bool) {
 	exe, err := currentExecutable()
 	if err != nil {
 		return "", false
 	}
-	return validLocalBinary(filepath.Join(filepath.Dir(exe), BinaryFileName))
+	for _, path := range siblingCandidatePaths(runtime.GOOS, filepath.Dir(exe), BinaryFileName) {
+		if found, ok := validLocalBinary(path); ok {
+			return found, true
+		}
+	}
+	return "", false
 }
 
-func localAppDataBinary() (string, bool) {
-	base := os.Getenv("LOCALAPPDATA")
-	if base == "" {
+func siblingCandidatePaths(goos, exeDir, name string) []string {
+	paths := []string{filepath.Join(exeDir, name)}
+	if goos == "darwin" {
+		paths = append(paths, filepath.Join(exeDir, "..", "Resources", name))
+	}
+	return paths
+}
+
+func platformCoreBinary() (string, bool) {
+	dir, err := platform.CoreDir()
+	if err != nil {
 		return "", false
 	}
-	return validLocalBinary(filepath.Join(base, "ProxyBox", "core", BinaryFileName))
+	return validLocalBinary(filepath.Join(dir, BinaryFileName))
 }
 
 func validLocalBinary(path string) (string, bool) {
@@ -150,7 +187,7 @@ func validLocalBinary(path string) (string, bool) {
 	if err != nil || st.IsDir() || st.Size() < 2 {
 		return "", false
 	}
-	if !fileHasMZ(path) {
+	if !binaryHeaderOK(path) {
 		return "", false
 	}
 	abs, err := filepath.Abs(path)
@@ -196,8 +233,14 @@ func downloadAndInstall(ctx context.Context, coreDir, proxyURL string, onProgres
 	}
 	defer os.Remove(zipPath)
 	dest := filepath.Join(coreDir, BinaryFileName)
-	if err := extractMihomo(zipPath, dest); err != nil {
-		return "", err
+	var extractErr error
+	if currentCore.Archive == archiveGz {
+		extractErr = extractGz(zipPath, dest)
+	} else {
+		extractErr = extractZip(zipPath, dest)
+	}
+	if extractErr != nil {
+		return "", extractErr
 	}
 	return filepath.Abs(dest)
 }
@@ -239,7 +282,7 @@ func fetchURL(ctx context.Context, spec fetchSpec, onProgress ProgressFunc) erro
 		}
 	}
 	curl, err := lookupCurl()
-	// curl.exe is preferred because its TLS stack finishes the release asset when net/http stops mid-body.
+	// curl is preferred because its TLS stack finishes the release asset when net/http stops mid-body.
 	if err != nil && !errors.Is(err, exec.ErrNotFound) {
 		return err
 	}
@@ -477,13 +520,13 @@ func httpClient(proxyURL string) (*http.Client, error) {
 	return &http.Client{Transport: tr}, nil
 }
 
-func extractMihomo(zipPath, dest string) error {
+func extractZip(zipPath, dest string) error {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return err
 	}
 	defer zr.Close()
-	chosen, err := chooseEXE(zr.File)
+	chosen, err := chooseMember(zr.File)
 	if err != nil {
 		return err
 	}
@@ -492,21 +535,35 @@ func extractMihomo(zipPath, dest string) error {
 		return err
 	}
 	defer rc.Close()
-	return installEXE(dest, rc)
+	return installBinary(dest, rc)
 }
 
-func chooseEXE(files []*zip.File) (*zip.File, error) {
+func extractGz(gzPath, dest string) error {
+	f, err := os.Open(gzPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	return installBinary(dest, io.LimitReader(zr, maxEXEBytes+1))
+}
+
+func chooseMember(files []*zip.File) (*zip.File, error) {
 	var chosen *zip.File
-	exes := 0
+	n := 0
 	for _, f := range files {
 		if f.FileInfo().IsDir() {
 			continue
 		}
 		base := filepath.Base(f.Name)
-		if !strings.HasSuffix(strings.ToLower(base), ".exe") {
+		if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(base), ".exe") {
 			continue
 		}
-		exes++
+		n++
 		if strings.Contains(strings.ToLower(base), "mihomo") {
 			return f, nil
 		}
@@ -517,13 +574,13 @@ func chooseEXE(files []*zip.File) (*zip.File, error) {
 	if chosen == nil {
 		return nil, fmt.Errorf("zip contains no executable")
 	}
-	if exes > 1 {
-		return nil, fmt.Errorf("zip contains %d executables", exes)
+	if n > 1 {
+		return nil, fmt.Errorf("zip contains %d executables", n)
 	}
 	return chosen, nil
 }
 
-func installEXE(dest string, r io.Reader) error {
+func installBinary(dest string, r io.Reader) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 		return err
 	}
@@ -543,7 +600,7 @@ func installEXE(dest string, r io.Reader) error {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("executable exceeds %d bytes", maxEXEBytes)
 	}
-	if !fileHasMZ(tmp) {
+	if !binaryHeaderOK(tmp) {
 		_ = os.Remove(tmp)
 		return ErrNoPE
 	}
@@ -551,32 +608,12 @@ func installEXE(dest string, r io.Reader) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(dest, 0755); err != nil {
+			return err
+		}
+	}
 	return nil
-}
-
-func fileHasMZ(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	var magic [2]byte
-	if _, err := io.ReadFull(f, magic[:]); err != nil {
-		return false
-	}
-	return magic[0] == 'M' && magic[1] == 'Z'
-}
-
-func moveReplace(src, dest string) error {
-	from, err := windows.UTF16PtrFromString(src)
-	if err != nil {
-		return err
-	}
-	to, err := windows.UTF16PtrFromString(dest)
-	if err != nil {
-		return err
-	}
-	return windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
 }
 
 func writeFileAtomic(dest string, data []byte) error {

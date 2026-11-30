@@ -25,6 +25,18 @@ test("env snippet uses the AI port and drops a hostile port", function () {
   assert.equal(T.envSnippet('27892"; Remove-Item C:\\Windows').indexOf("Remove-Item"), -1);
 });
 
+test("env snippet uses export on macOS and Linux and PowerShell otherwise", function () {
+  const posix = 'export HTTP_PROXY="http://127.0.0.1:27892" HTTPS_PROXY="http://127.0.0.1:27892" NO_PROXY="localhost,127.0.0.1"';
+  assert.equal(T.envSnippet(27892, { os: "darwin" }), posix);
+  assert.equal(T.envSnippet(27892, { os: "linux" }), posix);
+  assert.equal(T.envSnippet(27892, { os: "windows", shell: "powershell" }), SNIPPET);
+  assert.equal(T.envSnippet(27892), SNIPPET);
+  assert.equal(T.envSnippet(27892, null), SNIPPET);
+  assert.equal(T.envSnippet(27892, {}), SNIPPET);
+  assert.equal(T.envSnippet(27892, { os: "freebsd" }), SNIPPET);
+  assert.equal(T.envSnippet("nope", { os: "linux" }), "");
+});
+
 test("enabled count and optimistic toggle stay on the four known apps", function () {
   const src = [
     { id: "cursor", enabledByUser: true, name: "Cursor" },

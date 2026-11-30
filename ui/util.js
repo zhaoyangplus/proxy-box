@@ -181,6 +181,68 @@
     };
   }
 
+  function platformOS(platform) {
+    var os = platform && typeof platform.os === "string" ? platform.os : "";
+    if (os === "darwin" || os === "linux") return os;
+    return "windows";
+  }
+
+  function coreImportLabel(platform) {
+    if (platformOS(platform) === "windows") return "导入 mihomo.exe / .zip";
+    return "导入 mihomo / .gz / .zip";
+  }
+
+  function syncEnvLabel(platform) {
+    if (platformOS(platform) === "windows") return "写入 Windows 用户环境变量";
+    return "同步写入 Shell 环境变量 (~/.zshrc / ~/.bashrc)";
+  }
+
+  function cursorPlaceholder(platform) {
+    var os = platformOS(platform);
+    if (os === "darwin") return "留空则自动检测 Cursor.app";
+    if (os === "linux") return "留空则自动检测 cursor";
+    return "留空则自动检测 Cursor.exe";
+  }
+
+  function shortcutChord(platform, key) {
+    var name = String(key == null ? "" : key);
+    if (platformOS(platform) === "darwin") return "\u2318" + name;
+    return "Ctrl+" + name;
+  }
+
+  function searchPlaceholder(platform) {
+    return "搜索节点、协议、地区  (" + shortcutChord(platform, "F") + ")";
+  }
+
+  var NAV_SHORTCUTS = [
+    ["overview", "总览", "1"],
+    ["nodes", "代理节点", "2"],
+    ["subs", "订阅管理", "3"],
+    ["tools", "AI 工具", "4"],
+    ["diag", "连接诊断", "5"],
+    ["settings", "设置", "6"]
+  ];
+
+  function navTitle(platform, label, key) {
+    return label + "  " + shortcutChord(platform, key);
+  }
+
+  function applyShortcutHints(doc, platform) {
+    if (!doc || typeof doc.querySelectorAll !== "function") return;
+    var buttons = doc.querySelectorAll(".nav-item");
+    for (var i = 0; i < buttons.length; i++) {
+      var btn = buttons[i];
+      var id = btn.getAttribute && btn.getAttribute("data-tab");
+      for (var j = 0; j < NAV_SHORTCUTS.length; j++) {
+        if (NAV_SHORTCUTS[j][0] !== id) continue;
+        btn.title = navTitle(platform, NAV_SHORTCUTS[j][1], NAV_SHORTCUTS[j][2]);
+      }
+    }
+    var fields = doc.querySelectorAll("[data-search]");
+    var hint = searchPlaceholder(platform);
+    for (var k = 0; k < fields.length; k++) fields[k].placeholder = hint;
+  }
+
   function coalesce(fn, ms) {
     var wait = ms == null ? 160 : Number(ms);
     if (!isFinite(wait) || wait < 0) wait = 160;
@@ -218,6 +280,14 @@
     segHTML: segHTML,
     segThumbPlacement: segThumbPlacement,
     navIndicatorPlacement: navIndicatorPlacement,
+    platformOS: platformOS,
+    coreImportLabel: coreImportLabel,
+    syncEnvLabel: syncEnvLabel,
+    cursorPlaceholder: cursorPlaceholder,
+    shortcutChord: shortcutChord,
+    searchPlaceholder: searchPlaceholder,
+    navTitle: navTitle,
+    applyShortcutHints: applyShortcutHints,
     coalesce: coalesce
   };
 });

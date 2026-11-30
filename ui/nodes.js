@@ -1236,7 +1236,7 @@
           { v: "ai", html: '<span class="ch-dot ai"></span>AI 专属<span class="seg-badge" data-badge="ai" hidden></span>' }
         ], ch, "tinted") +
         '<label class="search">' + PB.ic("search") +
-        '<input class="field" id="ndQ" data-search type="text" role="searchbox" placeholder="搜索节点、协议、地区  (Ctrl+F)" autocomplete="off" spellcheck="false" aria-label="搜索节点">' +
+        '<input class="field" id="ndQ" data-search type="text" role="searchbox" placeholder="' + searchBoxPlaceholder() + '" autocomplete="off" spellcheck="false" aria-label="搜索节点">' +
         '<button type="button" class="clear" id="ndQClear" aria-label="清空搜索" hidden>' + PB.ic("x") + "</button></label>" +
         '<span class="count" id="ndCount"></span></div>' +
         '<div class="acc-row" id="ndFilters"></div>'
@@ -1335,9 +1335,20 @@
     }
   };
 
+  function searchBoxPlaceholder() {
+    var host = globalThis.PBUtil;
+    var platform = globalThis.PB && PB.state ? PB.state.platform : null;
+    if (host && host.searchPlaceholder) return host.searchPlaceholder(platform);
+    return "搜索节点、协议、地区  (Ctrl+F)";
+  }
+
   if (typeof PB.on === "function") {
     PB.on("reconnect", function () {
       if (speed.running) pullSpeed();
+    });
+    PB.on("platform", function () {
+      var input = document.getElementById("ndQ");
+      if (input) input.placeholder = searchBoxPlaceholder();
     });
   }
 

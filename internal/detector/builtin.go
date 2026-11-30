@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
 	"proxy-box/internal/clashscript"
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/mihomo"
+	"proxy-box/internal/platform"
 
 	"gopkg.in/yaml.v3"
 )
@@ -136,7 +138,7 @@ func ourMihomo(procs map[string]*procDetail, paths []string) (procInstance, bool
 	if procs == nil {
 		return procInstance{}, false
 	}
-	d := procs["mihomo.exe"]
+	d := procs[mihomoProcessKey()]
 	if d == nil {
 		return procInstance{}, false
 	}
@@ -161,16 +163,25 @@ func pathIsBuiltin(path string, paths []string) bool {
 }
 
 func builtinBinaryPaths() []string {
+	name := mihomoBinaryName()
 	paths := make([]string, 0, 2)
 	if exe, err := os.Executable(); err == nil {
-		paths = append(paths, filepath.Join(filepath.Dir(exe), "mihomo.exe"))
+		dir := filepath.Dir(exe)
+		paths = append(paths, filepath.Join(dir, name))
+		if runtime.GOOS == "darwin" {
+			paths = append(paths, filepath.Join(dir, "..", "Resources", name))
+		}
 	}
-	paths = append(paths, filepath.Join(proxyBoxCoreDir(), "mihomo.exe"))
+	paths = append(paths, filepath.Join(proxyBoxCoreDir(), name))
 	return paths
 }
 
 func proxyBoxCoreDir() string {
-	return filepath.Join(os.Getenv("LOCALAPPDATA"), "ProxyBox", "core")
+	dir, err := platform.CoreDir()
+	if err != nil {
+		return ""
+	}
+	return dir
 }
 
 func peekCoreSettings() configstore.CoreSettings {

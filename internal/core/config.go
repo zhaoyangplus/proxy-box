@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"proxy-box/internal/clashscript"
@@ -261,15 +262,16 @@ func writeGroup(b *strings.Builder, name, typ string, proxies, use []string, url
 }
 
 func renderRules(enabled []string, bypassCN, geoReady bool) []string {
+	self := clashscript.OwnProcess(runtime.GOOS, runtime.GOARCH)
 	rules := []string{
 		"IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
 		"IP-CIDR6,::1/128,DIRECT,no-resolve",
 		"IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
 		"IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
 		"IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
-		"PROCESS-NAME,ProxyBox.exe," + mihomo.AIGroupName,
+		"PROCESS-NAME," + self + "," + mihomo.AIGroupName,
 	}
-	seenProc := map[string]bool{"ProxyBox.exe": true}
+	seenProc := map[string]bool{self: true}
 	seenDomain := map[string]bool{}
 	for _, id := range orderedEnabledApps(enabled) {
 		set := clashscript.AppRules[id]

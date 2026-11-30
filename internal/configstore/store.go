@@ -13,8 +13,7 @@ import (
 	"time"
 
 	"proxy-box/internal/clashscript"
-
-	"golang.org/x/sys/windows"
+	"proxy-box/internal/platform"
 )
 
 var (
@@ -138,16 +137,9 @@ func BaseDir() (string, error) {
 		}
 		return dir, nil
 	}
-	home, err := os.UserHomeDir()
+	dir, err := platform.ConfigBaseDir()
 	if err != nil {
 		return "", err
-	}
-	dir := filepath.Join(home, ".proxy-box")
-	legacyDir := filepath.Join(home, ".cursor-box")
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		if st, lErr := os.Stat(legacyDir); lErr == nil && st.IsDir() {
-			_ = os.Rename(legacyDir, dir)
-		}
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "backups"), 0755); err != nil {
 		return "", err
@@ -696,16 +688,4 @@ func WriteAtomic(path string, data []byte) error {
 	}
 	tmpName = ""
 	return nil
-}
-
-func replaceFile(oldPath, newPath string) error {
-	from, err := windows.UTF16PtrFromString(oldPath)
-	if err != nil {
-		return err
-	}
-	to, err := windows.UTF16PtrFromString(newPath)
-	if err != nil {
-		return err
-	}
-	return windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
 }

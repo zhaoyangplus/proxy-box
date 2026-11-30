@@ -1,27 +1,16 @@
+//go:build windows
+
 package core
 
 import (
 	"context"
-	"os"
 	"os/exec"
-	"sync"
 	"syscall"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
-
-const maxLogBytes = 2 * 1024 * 1024
-
-type running struct {
-	cmd      *exec.Cmd
-	job      windows.Handle
-	logFile  *os.File
-	stopLog  chan struct{}
-	stopOnce sync.Once
-	done     chan struct{}
-}
 
 func newJob() (windows.Handle, error) {
 	job, err := windows.CreateJobObject(nil, nil)
@@ -90,39 +79,7 @@ func startChild(binary, workDir, logPath string, args []string) (*running, error
 		_ = logf.Close()
 		return nil, err
 	}
-	r := &running{
-		cmd:     cmd,
-		job:     job,
-		logFile: logf,
-		stopLog: make(chan struct{}),
-		done:    make(chan struct{}),
-	}
-	go r.watchLog(logPath)
-	go func() {
-		_ = cmd.Wait()
-		close(r.done)
-	}()
-	return r, nil
-}
-
-func (r *running) watchLog(path string) {
-	tick := time.NewTicker(time.Second)
-	defer tick.Stop()
-	for {
-		select {
-		case <-r.stopLog:
-			return
-		case <-tick.C:
-			_ = trimLogIfLarge(path, maxLogBytes)
-		}
-	}
-}
-
-func (r *running) stopMonitor() {
-	if r == nil || r.stopLog == nil {
-		return
-	}
-	r.stopOnce.Do(func() { close(r.stopLog) })
+	return beginRun(cmd, workDir, logPath, logf, uintptr(job)), nil
 }
 
 func cleanupRun(r *running) {
@@ -134,37 +91,11 @@ func cleanupRun(r *running) {
 		_ = r.cmd.Process.Kill()
 	}
 	if r.job != 0 {
-		_ = windows.CloseHandle(r.job)
+		_ = windows.CloseHandle(windows.Handle(r.job))
 		r.job = 0
 	}
-	if r.done != nil {
-		select {
-		case <-r.done:
-		case <-time.After(5 * time.Second):
-		}
-	}
-	if r.logFile != nil {
-		_ = r.logFile.Close()
-		r.logFile = nil
-	}
-}
-
-func openLog(path string) (*os.File, error) {
-	if err := trimLogIfLarge(path, maxLogBytes); err != nil && !os.IsNotExist(err) {
-		return nil, err
-	}
-	return os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
-}
-
-func trimLogIfLarge(path string, max int64) error {
-	st, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if st.Size() <= max {
-		return nil
-	}
-	return os.Truncate(path, 0)
+	waitRun(r, 5*time.Second)
+	closeRunLog(r)
 }
 
 func visibleWindowCount(pid int) int {

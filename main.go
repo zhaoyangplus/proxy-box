@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -12,23 +13,23 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
-	"unsafe"
 
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/configurator"
+	"proxy-box/internal/desktop"
 	"proxy-box/internal/detector"
 	"proxy-box/internal/diagnostics"
 	"proxy-box/internal/launcher"
+	"proxy-box/internal/platform"
+	"proxy-box/internal/singleinstance"
 	"proxy-box/internal/speedtest"
 	"proxy-box/internal/sysproxy"
 	"proxy-box/internal/tray"
 	"proxy-box/internal/updater"
-
-	"github.com/jchv/go-webview2"
-	"golang.org/x/sys/windows"
 )
 
 //go:embed ui/*
@@ -107,6 +108,7 @@ func main() {
 	optimizeNow := flag.Bool("optimize", false, "Run optimal compliant node selection and print JSON result")
 	showVersion := flag.Bool("version", false, "Print Proxy Box version and exit")
 	restarted := flag.Bool("restarted", false, "Internal flag indicating process was restarted after self-update")
+	webMode := flag.Bool("web", false, "Open the UI in the system browser instead of a native window")
 	flag.Parse()
 
 	if takeEarlyCLI(os.Stdout, *showVersion, *selfTest, updater.CleanupOldBinary, runSelfTest) {
@@ -130,41 +132,23 @@ func main() {
 		return
 	}
 
-	mutexName, _ := windows.UTF16PtrFromString("Local\\ProxyBoxSingleInstanceMutex_v1")
-	var hMutex windows.Handle
-	var err error
-	maxAttempts := 1
-	if *restarted {
-		maxAttempts = 25
-	}
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		hMutex, err = windows.CreateMutex(nil, false, mutexName)
-		if err != windows.ERROR_ALREADY_EXISTS {
-			break
-		}
-		if hMutex != 0 {
-			_ = windows.CloseHandle(hMutex)
-			hMutex = 0
-		}
-		if attempt+1 < maxAttempts {
-			time.Sleep(150 * time.Millisecond)
-		}
-	}
-	if err == windows.ERROR_ALREADY_EXISTS {
-		focusExistingWindow()
-		return
+	native := !*webMode && desktop.Native()
+	if native {
+		runtime.LockOSThread()
 	}
 
-	var mutexOnce sync.Once
-	releaseMutex := func() {
-		mutexOnce.Do(func() {
-			if hMutex != 0 {
-				_ = windows.CloseHandle(hMutex)
-				hMutex = 0
-			}
-		})
+	lock, err := singleinstance.Acquire(singleinstance.Options{
+		Title:     appWindowTitle,
+		Restarted: *restarted,
+	})
+	if errors.Is(err, singleinstance.ErrAlreadyRunning) {
+		return
 	}
-	defer releaseMutex()
+	if err != nil {
+		showMessageBox("Proxy Box 启动失败", err.Error(), 0x10)
+		return
+	}
+	defer lock.Release()
 	_ = sysproxy.RecoverIfStale(false)
 
 	appUpdater := updater.New(appVersion)
@@ -177,24 +161,52 @@ func main() {
 	}
 	defer stopRuntime()
 
-	dataPath := filepath.Join(os.Getenv("LOCALAPPDATA"), "ProxyBox", "WebView2Data")
-	_ = os.MkdirAll(dataPath, 0755)
-	w := webview2.NewWithOptions(webview2.WebViewOptions{
-		Debug:     false,
-		AutoFocus: true,
-		DataPath:  dataPath,
-		WindowOptions: webview2.WindowOptions{
-			Title:  appWindowTitle,
-			Width:  1180,
-			Height: 780,
-			Center: true,
-		},
-	})
-	if w == nil {
-		showMessageBox("缺少 WebView2 运行时", "未检测到 Microsoft Edge WebView2 Runtime，请安装后再运行。", 0x10)
+	if !native {
+		desktop.UseManualPaths()
+		srvURL, err := startLocalAPIServer(hub, rt, appUpdater, func() {
+			stopRuntime()
+			lock.Release()
+		}, func() {
+			requestUITerminate(nil, lock.Release, os.Exit, 3*time.Second)
+		})
+		if err != nil {
+			showMessageBox("Proxy Box 启动失败", "无法启动本地控制服务: "+err.Error(), 0x10)
+			return
+		}
+		go rt.bootCore()
+		go startLiveWatcher(hub, nil, rt)
+		if err := desktop.OpenBrowser(srvURL, stopRuntime); err != nil {
+			showMessageBox("Proxy Box 启动失败", err.Error(), 0x10)
+		}
 		return
 	}
-	defer w.Destroy()
+
+	dataDir, err := platform.WebViewDataDir()
+	if err != nil {
+		showMessageBox("Proxy Box 启动失败", err.Error(), 0x10)
+		return
+	}
+	hide := func() bool {
+		cfg, _ := configstore.LoadConfig()
+		return cfg.MinimizeToTray
+	}
+	app, err := desktop.New(desktop.WindowOptions{
+		Title:       appWindowTitle,
+		Width:       1180,
+		Height:      780,
+		DataDir:     dataDir,
+		OnCloseHide: hide,
+	})
+	if err != nil {
+		if errors.Is(err, desktop.ErrWebViewRuntime) {
+			showMessageBox("缺少 WebView2 运行时", "未检测到 Microsoft Edge WebView2 Runtime，请安装后再运行。", 0x10)
+			return
+		}
+		showMessageBox("Proxy Box 启动失败", err.Error(), 0x10)
+		return
+	}
+	defer closeDesktop(app)
+	lock.SetActivate(func() { present(app) })
 
 	var quitApp *quitSeq
 	var trayMgr *tray.Manager
@@ -205,11 +217,7 @@ func main() {
 		}
 		switch menuID {
 		case tray.MenuShowWindow:
-			if w != nil {
-				w.Dispatch(func() {
-					trayMgr.ShowMainWindow()
-				})
-			}
+			present(app)
 		case tray.MenuLaunchAntigrav:
 			snap := detector.DetectAll()
 			if err := quickSyncAndLaunch("antigravity", false); err != nil {
@@ -234,19 +242,12 @@ func main() {
 				trayMgr.NotifyBalloon("已还原默认配置", msg)
 			}
 		case tray.MenuCheckUpdate:
-			if w != nil {
-				w.Dispatch(func() {
-					trayMgr.ShowMainWindow()
-				})
-			}
+			present(app)
 			hub.broadcast(sseEvent{Type: "open_update"})
 		case tray.MenuQuit:
 			quitApp.run()
 		}
-	}, func() bool {
-		cfg, _ := configstore.LoadConfig()
-		return cfg.MinimizeToTray
-	})
+	}, hide)
 
 	trayMgr.SetMenu(func() []tray.MenuItem {
 		return buildTrayMenu(rt.cachedTrayState())
@@ -255,9 +256,9 @@ func main() {
 	quitApp = &quitSeq{
 		shutdown: stopRuntime,
 		cleanup:  trayMgr.Cleanup,
-		release:  releaseMutex,
+		release:  lock.Release,
 		win: func() uiQuitter {
-			return w
+			return app
 		},
 		exit:    os.Exit,
 		timeout: 3 * time.Second,
@@ -265,28 +266,28 @@ func main() {
 
 	srvURL, err := startLocalAPIServer(hub, rt, appUpdater, func() {
 		stopRuntime()
-		releaseMutex()
+		lock.Release()
 		trayMgr.Cleanup()
 	}, func() {
-		requestUITerminate(w, releaseMutex, os.Exit, 3*time.Second)
+		requestUITerminate(app, lock.Release, os.Exit, 3*time.Second)
 	})
 	if err != nil {
 		showMessageBox("Proxy Box 启动失败", "无法启动本地控制服务: "+err.Error(), 0x10)
 		return
 	}
 	go rt.bootCore()
-	trayMgr.Start("Proxy Box - 本地代理工作台")
+	trayMgr.Start(appWindowTitle)
 	defer trayMgr.Cleanup()
 
-	// Start real-time proxy config / subscription / node watcher
 	go startLiveWatcher(hub, trayMgr, rt)
 
-	w.Dispatch(func() {
-		trayMgr.AttachMainWindow(uintptr(w.Window()))
+	app.Dispatch(func() {
+		if h, ok := app.(interface{ Handle() uintptr }); ok {
+			trayMgr.AttachMainWindow(h.Handle())
+		}
 	})
-
-	w.Navigate(srvURL)
-	w.Run()
+	app.Navigate(srvURL)
+	_ = app.Run()
 }
 
 func startLiveWatcher(hub *sseHub, trayMgr *tray.Manager, rt *appRuntime) {
@@ -605,83 +606,60 @@ func writeErr(rw http.ResponseWriter, err error) {
 	writeJSON(rw, http.StatusBadRequest, map[string]any{"error": err.Error()})
 }
 
-func focusExistingWindow() {
-	user32 := windows.NewLazySystemDLL("user32.dll")
-	findWindow := user32.NewProc("FindWindowW")
-	showWindow := user32.NewProc("ShowWindow")
-	setFg := user32.NewProc("SetForegroundWindow")
-
-	titlePtr, _ := windows.UTF16PtrFromString(appWindowTitle)
-	hwnd, _, _ := findWindow.Call(0, uintptr(unsafe.Pointer(titlePtr)))
-	if hwnd != 0 {
-		showWindow.Call(hwnd, 9)
-		setFg.Call(hwnd)
-	}
-}
-
 func showMessageBox(title, text string, style uintptr) {
-	user32 := windows.NewLazySystemDLL("user32.dll")
-	msgBox := user32.NewProc("MessageBoxW")
-	tPtr, _ := windows.UTF16PtrFromString(title)
-	mPtr, _ := windows.UTF16PtrFromString(text)
-	msgBox.Call(0, uintptr(unsafe.Pointer(mPtr)), uintptr(unsafe.Pointer(tPtr)), style)
-}
-
-type openFileNameW struct {
-	LStructSize       uint32
-	HwndOwner         uintptr
-	HInstance         uintptr
-	LpstrFilter       *uint16
-	LpstrCustomFilter *uint16
-	NMaxCustFilter    uint32
-	NFilterIndex      uint32
-	LpstrFile         *uint16
-	NMaxFile          uint32
-	LpstrFileTitle    *uint16
-	NMaxFileTitle     uint32
-	LpstrInitialDir   *uint16
-	LpstrTitle        *uint16
-	Flags             uint32
-	NFileOffset       uint16
-	NFileExtension    uint16
-	LpstrDefExt       *uint16
-	LCustData         uintptr
-	LpfnHook          uintptr
-	LpTemplateName    *uint16
-	PvReserved        unsafe.Pointer
-	DwReserved        uint32
-	FlagsEx           uint32
+	desktop.Alert(title, text, style&0xF0 == 0x10)
 }
 
 func openFileDialogExe() string {
-	return openFileDialog("选择应用程序可执行文件 (.exe)", fileDialogFilter("可执行程序 (*.exe)", "*.exe"))
+	title, filter := fileDialogChoice(runtime.GOOS, "app")
+	return browseFile(title, filter)
 }
 
 func openFileDialogCore() string {
-	return openFileDialog("选择 mihomo.exe 或 zip 压缩包", fileDialogFilter("内核文件 (*.exe;*.zip)", "*.exe;*.zip"))
+	title, filter := fileDialogChoice(runtime.GOOS, "core")
+	return browseFile(title, filter)
 }
 
-func fileDialogFilter(desc, pattern string) []uint16 {
-	return append(append(windows.StringToUTF16(desc), windows.StringToUTF16(pattern)...), 0)
-}
-
-func openFileDialog(titleText string, filter []uint16) string {
-	comdlg32 := windows.NewLazySystemDLL("comdlg32.dll")
-	getOpenFileName := comdlg32.NewProc("GetOpenFileNameW")
-
-	buf := make([]uint16, windows.MAX_PATH*2)
-	title, _ := windows.UTF16PtrFromString(titleText)
-	ofn := openFileNameW{
-		LStructSize: uint32(unsafe.Sizeof(openFileNameW{})),
-		LpstrFilter: &filter[0],
-		LpstrFile:   &buf[0],
-		NMaxFile:    uint32(len(buf)),
-		LpstrTitle:  title,
-		Flags:       0x00080000 | 0x00001000 | 0x00000008,
+func fileDialogChoice(goos, kind string) (string, desktop.FileFilter) {
+	if goos == "windows" {
+		if kind == "core" {
+			return "选择 mihomo.exe 或 zip 压缩包", desktop.FileFilter{
+				Name:    "内核文件 (*.exe;*.zip)",
+				Pattern: "*.exe;*.zip",
+			}
+		}
+		return "选择应用程序可执行文件 (.exe)", desktop.FileFilter{
+			Name:    "可执行程序 (*.exe)",
+			Pattern: "*.exe",
+		}
 	}
-	ret, _, _ := getOpenFileName.Call(uintptr(unsafe.Pointer(&ofn)))
-	if ret == 0 {
+	if kind == "core" {
+		return "选择 mihomo、.gz 或 .zip", desktop.FileFilter{Name: "所有文件", Pattern: "*"}
+	}
+	return "选择应用程序", desktop.FileFilter{Name: "所有文件", Pattern: "*"}
+}
+
+func browseFile(title string, filter desktop.FileFilter) string {
+	path, err := desktop.Browse(title, []desktop.FileFilter{filter})
+	if err != nil {
+		if errors.Is(err, desktop.ErrManualPath) {
+			showMessageBox("选择文件", "当前为浏览器模式，请手动粘贴路径。", 0x30)
+		}
 		return ""
 	}
-	return windows.UTF16ToString(buf)
+	return path
+}
+
+func present(app desktop.App) {
+	if app == nil {
+		return
+	}
+	app.Dispatch(func() { app.Show() })
+}
+
+func closeDesktop(app desktop.App) {
+	c, ok := app.(interface{ Close() })
+	if ok {
+		c.Close()
+	}
 }
