@@ -67,6 +67,29 @@ build_arch() {
   mkdir -p "$pack"
   CGO_ENABLED=1 GOOS=linux GOARCH="$arch" go build -ldflags "-s -w -X main.appVersion=${version}" -o "$pack/ProxyBox" .
   chmod 755 "$pack/ProxyBox"
+  mihomo_src=""
+  if [ "$arch" = "amd64" ] && [ -n "${PROXYBOX_MIHOMO_AMD64:-}" ] && [ -f "${PROXYBOX_MIHOMO_AMD64}" ]; then
+    mihomo_src=$PROXYBOX_MIHOMO_AMD64
+  elif [ "$arch" = "arm64" ] && [ -n "${PROXYBOX_MIHOMO_ARM64:-}" ] && [ -f "${PROXYBOX_MIHOMO_ARM64}" ]; then
+    mihomo_src=$PROXYBOX_MIHOMO_ARM64
+  elif [ -f "$dist/mihomo-linux-$arch" ]; then
+    mihomo_src=$dist/mihomo-linux-$arch
+  elif [ -f "$root/dist/mihomo-linux-$arch" ]; then
+    mihomo_src=$root/dist/mihomo-linux-$arch
+  elif [ -n "${PROXYBOX_MIHOMO:-}" ] && [ -f "${PROXYBOX_MIHOMO}" ]; then
+    mihomo_src=$PROXYBOX_MIHOMO
+  elif [ -f "$root/dist/mihomo" ]; then
+    mihomo_src=$root/dist/mihomo
+  elif [ -f "$root/mihomo" ]; then
+    mihomo_src=$root/mihomo
+  fi
+  if [ -n "$mihomo_src" ]; then
+    cp "$mihomo_src" "$pack/mihomo"
+    chmod 755 "$pack/mihomo"
+    if [ -f "$root/assets/MIHOMO_NOTICE.txt" ]; then
+      cp "$root/assets/MIHOMO_NOTICE.txt" "$pack/MIHOMO_NOTICE.txt"
+    fi
+  fi
   cp "$root/assets/icon-256.png" "$pack/proxy-box.png"
   cat > "$pack/proxy-box.desktop" <<'EOF'
 [Desktop Entry]

@@ -48,3 +48,17 @@ func RecoverIfStale(coreRunning bool) error {
 	}
 	return c.RecoverIfStale(coreRunning)
 }
+
+// ActiveProxyURL returns the currently enabled Windows system proxy URL, or "".
+func ActiveProxyURL() string {
+	reg := windowsRegistry{}
+	en, ok, err := reg.GetDWord(nameProxyEnable)
+	if err != nil || !ok || en == 0 {
+		return ""
+	}
+	server, ok, err := reg.GetString(nameProxyServer)
+	if err != nil || !ok {
+		return ""
+	}
+	return ParseWindowsProxyServer(server)
+}

@@ -87,6 +87,40 @@ var coreAssets = map[string]coreAsset{
 	},
 }
 
+// AssetSpec describes one official MetaCubeX/mihomo release asset.
+type AssetSpec struct {
+	GOOS     string
+	GOARCH   string
+	Name     string
+	URL      string
+	SHA256   string
+	Size     int64
+	Archive  string
+	FileName string
+}
+
+// LookupAsset returns the official mihomo asset metadata for goos/goarch.
+func LookupAsset(goos, goarch string) (AssetSpec, bool) {
+	a, ok := lookupCoreAsset(goos, goarch)
+	if !ok {
+		return AssetSpec{}, false
+	}
+	archive := "zip"
+	if a.Archive == archiveGz {
+		archive = "gz"
+	}
+	return AssetSpec{
+		GOOS:     goos,
+		GOARCH:   goarch,
+		Name:     a.Name,
+		URL:      releaseBase + a.Name,
+		SHA256:   a.SHA256,
+		Size:     a.Size,
+		Archive:  archive,
+		FileName: a.FileName,
+	}, true
+}
+
 func lookupCoreAsset(goos, goarch string) (coreAsset, bool) {
 	a, ok := coreAssets[goos+"/"+goarch]
 	return a, ok

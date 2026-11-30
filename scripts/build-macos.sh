@@ -124,7 +124,15 @@ EOF
     echo "sips or iconutil is missing. ProxyBox.app will have no .icns." >&2
   fi
   mihomo_src=""
-  if [ -n "${PROXYBOX_MIHOMO:-}" ] && [ -f "${PROXYBOX_MIHOMO}" ]; then
+  if [ "$arch" = "amd64" ] && [ -n "${PROXYBOX_MIHOMO_AMD64:-}" ] && [ -f "${PROXYBOX_MIHOMO_AMD64}" ]; then
+    mihomo_src=$PROXYBOX_MIHOMO_AMD64
+  elif [ "$arch" = "arm64" ] && [ -n "${PROXYBOX_MIHOMO_ARM64:-}" ] && [ -f "${PROXYBOX_MIHOMO_ARM64}" ]; then
+    mihomo_src=$PROXYBOX_MIHOMO_ARM64
+  elif [ -f "$dist/mihomo-darwin-$arch" ]; then
+    mihomo_src=$dist/mihomo-darwin-$arch
+  elif [ -f "$root/dist/mihomo-darwin-$arch" ]; then
+    mihomo_src=$root/dist/mihomo-darwin-$arch
+  elif [ -n "${PROXYBOX_MIHOMO:-}" ] && [ -f "${PROXYBOX_MIHOMO}" ]; then
     mihomo_src=$PROXYBOX_MIHOMO
   elif [ -f "$root/dist/mihomo" ]; then
     mihomo_src=$root/dist/mihomo
@@ -134,6 +142,9 @@ EOF
   if [ -n "$mihomo_src" ]; then
     cp "$mihomo_src" "$app/Contents/Resources/mihomo"
     chmod 755 "$app/Contents/Resources/mihomo"
+    if [ -f "$root/assets/MIHOMO_NOTICE.txt" ]; then
+      cp "$root/assets/MIHOMO_NOTICE.txt" "$app/Contents/Resources/MIHOMO_NOTICE.txt"
+    fi
   fi
   if command -v codesign >/dev/null 2>&1; then
     codesign --deep --force --sign - "$app"

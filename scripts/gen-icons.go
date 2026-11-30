@@ -89,10 +89,10 @@ func main() {
 		fatal(err)
 	}
 	icons := splitICO(ico)
-	if err := os.WriteFile(filepath.Join(root, "rsrc_windows_amd64.syso"), coffResource(0x8664, 0x0002, icons, man), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "rsrc_windows_amd64.syso"), coffResource(0x8664, 0x0003, icons, man), 0644); err != nil {
 		fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "rsrc_windows_arm64.syso"), coffResource(0xAA64, 0x0001, icons, man), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "rsrc_windows_arm64.syso"), coffResource(0xAA64, 0x0002, icons, man), 0644); err != nil {
 		fatal(err)
 	}
 }

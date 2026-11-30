@@ -49,3 +49,8 @@ func RecoverIfStale(coreRunning bool) error {
 		return restoreLinux(env, path)
 	})
 }
+
+// ActiveProxyURL returns "" on Linux; callers also inspect environment proxy variables.
+func ActiveProxyURL() string {
+	return ""
+}

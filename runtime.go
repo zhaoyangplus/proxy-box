@@ -347,15 +347,44 @@ func (a *appRuntime) coreMode() string {
 }
 
 func reachableProxyURLs() []string {
+	var builtinURL string
 	client := detector.DetectAll().ActiveClient
-	if client.ID != "builtin" || !client.Running || client.MixedPort <= 0 {
-		return nil
+	if client.ID == "builtin" && client.Running && client.MixedPort > 0 {
+		host := client.ProxyHost
+		if host == "" {
+			host = "127.0.0.1"
+		}
+		builtinURL = fmt.Sprintf("http://%s:%d", host, client.MixedPort)
 	}
-	host := client.ProxyHost
-	if host == "" {
-		host = "127.0.0.1"
+	return collectCandidateProxies(builtinURL, sysproxy.ActiveProxyURL(), os.Getenv)
+}
+
+func collectCandidateProxies(builtinURL, activeSysProxy string, getenv func(string) string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(raw string) {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			return
+		}
+		if !strings.Contains(s, "://") {
+			s = "http://" + s
+		}
+		key := strings.ToLower(strings.TrimRight(s, "/"))
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, s)
 	}
-	return []string{fmt.Sprintf("http://%s:%d", host, client.MixedPort)}
+	add(builtinURL)
+	add(activeSysProxy)
+	if getenv != nil {
+		for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
+			add(getenv(k))
+		}
+	}
+	return out
 }
 
 func providerSpecs(subs []configstore.Subscription) []core.ProviderSpec {

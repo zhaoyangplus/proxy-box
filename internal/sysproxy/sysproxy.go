@@ -280,6 +280,59 @@ func proxyServer(host string, port int) (string, error) {
 	return host + ":" + strconv.Itoa(port), nil
 }
 
+// ParseWindowsProxyServer normalizes a Windows Internet Settings ProxyServer
+// value (e.g. "127.0.0.1:7897" or "http=127.0.0.1:7897;https=127.0.0.1:7897")
+// into an HTTP proxy URL. Returns "" if empty or unusable.
+func ParseWindowsProxyServer(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	var httpsAddr, httpAddr, fallback string
+	for _, part := range strings.Split(raw, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if k, v, ok := strings.Cut(part, "="); ok {
+			k = strings.ToLower(strings.TrimSpace(k))
+			v = strings.TrimSpace(v)
+			if v == "" {
+				continue
+			}
+			switch k {
+			case "https":
+				httpsAddr = v
+			case "http":
+				httpAddr = v
+			case "socks":
+				if fallback == "" {
+					if !strings.Contains(v, "://") {
+						v = "socks5://" + v
+					}
+					fallback = v
+				}
+			}
+		} else if fallback == "" {
+			fallback = part
+		}
+	}
+	chosen := httpsAddr
+	if chosen == "" {
+		chosen = httpAddr
+	}
+	if chosen == "" {
+		chosen = fallback
+	}
+	if chosen == "" {
+		return ""
+	}
+	if !strings.Contains(chosen, "://") {
+		chosen = "http://" + chosen
+	}
+	return chosen
+}
+
 func loadBackup(path string) (backup, bool, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

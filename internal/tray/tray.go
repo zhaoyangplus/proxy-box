@@ -232,7 +232,7 @@ func (m *Manager) Start(tooltip string) {
 			0, 0, hInst, 0,
 		)
 		m.trayHwnd = hwnd
-		_, m.hIcon = loadAppIcons()
+		m.hIcon = loadSmallAppIcon()
 
 		var nid notifyIconDataW
 		nid.CbSize = uint32(unsafe.Sizeof(nid))
@@ -264,8 +264,10 @@ func (m *Manager) AttachMainWindow(hwnd uintptr) {
 	if hwnd == 0 {
 		return
 	}
-	big, small := loadAppIcons()
-	if m.hIcon == 0 {
+	big := loadBigAppIcon()
+	small := m.hIcon
+	if small == 0 {
+		small = loadSmallAppIcon()
 		m.hIcon = small
 	}
 	const (
@@ -471,21 +473,26 @@ func copyUTF16(dst []uint16, s string) {
 	dst[n] = 0
 }
 
-func loadAppIcons() (big, small uintptr) {
+func loadBigAppIcon() uintptr {
 	hinst, _, _ := procGetModuleHandleW.Call(0)
 	cx, _, _ := procGetSystemMetrics.Call(smCXIcon)
 	cy, _, _ := procGetSystemMetrics.Call(smCYIcon)
-	sx, _, _ := procGetSystemMetrics.Call(smCXSMIcon)
-	sy, _, _ := procGetSystemMetrics.Call(smCYSMIcon)
-	big = loadResourceIcon(hinst, cx, cy)
-	small = loadResourceIcon(hinst, sx, sy)
+	big := loadResourceIcon(hinst, cx, cy)
 	if big == 0 {
 		big = createBrandIcon(metricOr(cx, 32))
 	}
+	return big
+}
+
+func loadSmallAppIcon() uintptr {
+	hinst, _, _ := procGetModuleHandleW.Call(0)
+	sx, _, _ := procGetSystemMetrics.Call(smCXSMIcon)
+	sy, _, _ := procGetSystemMetrics.Call(smCYSMIcon)
+	small := loadResourceIcon(hinst, sx, sy)
 	if small == 0 {
 		small = createBrandIcon(metricOr(sy, 16))
 	}
-	return big, small
+	return small
 }
 
 func metricOr(v uintptr, fallback int) int {
