@@ -73,6 +73,7 @@ rules:
   - 'DOMAIN-SUFFIX,cursor-cdn.com,🤖 AI-IDE'
   - 'PROCESS-NAME,Antigravity.exe,🤖 AI-IDE'
   - 'PROCESS-NAME,language_server_windows_x64.exe,🤖 AI-IDE'
+  - 'PROCESS-NAME,language_server_windows_arm64.exe,🤖 AI-IDE'
   - 'PROCESS-NAME,agy.exe,🤖 AI-IDE'
   - 'DOMAIN-SUFFIX,antigravity.google,🤖 AI-IDE'
   - 'DOMAIN-SUFFIX,antigravity-unleash.goog,🤖 AI-IDE'

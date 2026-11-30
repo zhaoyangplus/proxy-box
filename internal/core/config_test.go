@@ -79,7 +79,7 @@ func TestRenderEnabledAppRules(t *testing.T) {
 			domains = append(domains, strings.Split(rule, ",")[1])
 		}
 	}
-	wantProc := []string{"ProxyBox.exe", "Cursor.exe", "Antigravity.exe", "language_server_windows_x64.exe", "agy.exe", "codex.exe", "Codex.exe", "codex-plus-plus.exe"}
+	wantProc := []string{"ProxyBox.exe", "Cursor.exe", "Antigravity.exe", "language_server_windows_x64.exe", "language_server_windows_arm64.exe", "agy.exe", "codex.exe", "Codex.exe", "codex-plus-plus.exe"}
 	if strings.Join(procs, ",") != strings.Join(wantProc, ",") {
 		t.Fatalf("processes %v", procs)
 	}
