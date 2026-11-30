@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -182,8 +183,14 @@ func TestBypassCNRollsBackWhenPreflightFails(t *testing.T) {
 	if _, statErr := os.Stat(filepath.Join(rt.coreDir, core.GeoIPFile+".tmp")); !os.IsNotExist(statErr) {
 		t.Fatal("geo temp file remained")
 	}
-	if !core.GeoFilesReady(rt.coreDir) {
-		t.Fatal("locked geo files were deleted")
+	if runtime.GOOS == "windows" {
+		if !core.GeoFilesReady(rt.coreDir) {
+			t.Fatal("locked geo files were deleted")
+		}
+	} else {
+		if core.GeoFilesReady(rt.coreDir) {
+			t.Fatal("bad geo files were not deleted")
+		}
 	}
 	holdMu.Lock()
 	for _, f := range holds {

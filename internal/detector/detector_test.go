@@ -87,6 +87,15 @@ func TestSnapshotKeepsEachMihomoPID(t *testing.T) {
 }
 
 func TestBuiltinRunningFollowsOurPathOnly(t *testing.T) {
+	configstore.SetBaseDir(t.TempDir())
+	t.Cleanup(func() { configstore.SetBaseDir("") })
+	local := t.TempDir()
+	home := filepath.Join(local, "home")
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("XDG_DATA_HOME", local)
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
 	const secret = "detector-secret-marker"
 	settings := configstore.CoreSettings{
 		MixedPort:       27890,
