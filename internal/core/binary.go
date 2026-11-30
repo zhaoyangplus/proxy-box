@@ -39,13 +39,109 @@ var (
 	ErrHashMismatch = errors.New("sha256 mismatch")
 	ErrNoPE         = errors.New("file is not a PE executable")
 
-	currentExecutable = os.Executable
-	assetURL          = AssetURL
-	lookupCurl        = defaultLookupCurl
-	downloadStall     = 30 * time.Second
-	downloadOverall   = 15 * time.Minute
-	downloadAttempts  = 8
+	currentExecutable   = os.Executable
+	assetURL            = AssetURL
+	assetMirrors        = []string{
+		"https://gh-proxy.org/",
+		"https://ghfast.top/",
+		"https://gh-proxy.com/",
+		"https://v6.gh-proxy.org/",
+	}
+	directSourceURLs    = defaultDirectSources
+	lookupCurl          = defaultLookupCurl
+	downloadStall       = 30 * time.Second
+	downloadSlowWindow  = 12 * time.Second
+	downloadMinSpeed    = int64(32 * 1024)
+	downloadOverall     = 15 * time.Minute
+	downloadAttempts    = 8
+	downloadMirrorTries = 2
 )
+
+type assetSource struct {
+	url            string
+	attempts       int
+	allowSlowAbort bool
+	isMirror       bool
+}
+
+func defaultDirectSources() []assetSource {
+	if !strings.HasPrefix(assetURL, "https://github.com/") {
+		return []assetSource{{
+			url:            assetURL,
+			attempts:       downloadAttempts,
+			allowSlowAbort: false,
+		}}
+	}
+	return buildMirrorSources(assetURL, assetMirrors, os.Getenv("PROXYBOX_MIRROR"))
+}
+
+func buildMirrorSources(primary string, mirrors []string, envMirror string) []assetSource {
+	var out []assetSource
+	seen := map[string]bool{}
+	add := func(src assetSource) {
+		if src.url == "" {
+			return
+		}
+		if src.allowSlowAbort && seen[src.url] {
+			return
+		}
+		if src.allowSlowAbort {
+			seen[src.url] = true
+		}
+		out = append(out, src)
+	}
+	if prefix := normalizeMirrorPrefix(envMirror); prefix != "" {
+		add(assetSource{
+			url:            prefix + primary,
+			attempts:       downloadMirrorTries,
+			allowSlowAbort: true,
+			isMirror:       true,
+		})
+	}
+	// Fast probe of the official GitHub URL first: instant when GitHub is reachable,
+	// and hands off to mirrors within ~12s when blocked or throttled.
+	add(assetSource{
+		url:            primary,
+		attempts:       1,
+		allowSlowAbort: true,
+		isMirror:       false,
+	})
+	for _, raw := range mirrors {
+		prefix := normalizeMirrorPrefix(raw)
+		if prefix == "" {
+			continue
+		}
+		add(assetSource{
+			url:            prefix + primary,
+			attempts:       downloadMirrorTries,
+			allowSlowAbort: true,
+			isMirror:       true,
+		})
+	}
+	// Final patient fallback without low-speed abort so very slow direct links can still complete.
+	out = append(out, assetSource{
+		url:            primary,
+		attempts:       downloadAttempts,
+		allowSlowAbort: false,
+		isMirror:       false,
+	})
+	return out
+}
+
+func normalizeMirrorPrefix(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	if !strings.HasSuffix(s, "/") {
+		s += "/"
+	}
+	return s
+}
 
 func defaultLookupCurl() (string, error) {
 	name := "curl"
@@ -99,11 +195,35 @@ func EnsureBinary(ctx context.Context, coreDir string, proxyURLs []string, onPro
 		}
 		attempt = append(attempt, fmt.Errorf("%s: %w", proxy, err))
 	}
-	path, err := downloadAndInstall(ctx, coreDir, "", onProgress)
-	if err != nil {
-		return "", errors.Join(append(attempt, err)...)
+	sources := directSourceURLs()
+	zipPath := filepath.Join(coreDir, AssetName+".tmp")
+	prevURL := ""
+	for i, src := range sources {
+		if ctx.Err() != nil {
+			return "", errors.Join(append(attempt, ctx.Err())...)
+		}
+		if i > 0 && src.url != prevURL {
+			_ = os.Remove(zipPath)
+		}
+		prevURL = src.url
+		path, err := downloadAndInstallSource(ctx, coreDir, src, "", onProgress)
+		if err == nil {
+			return path, nil
+		}
+		attempt = append(attempt, fmt.Errorf("%s: %w", sourceLabel(src.url), err))
+		if errors.Is(err, ErrHashMismatch) && !src.isMirror && len(sources) == 1 {
+			return "", errors.Join(attempt...)
+		}
 	}
-	return path, nil
+	return "", errors.Join(attempt...)
+}
+
+func sourceLabel(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return raw
+	}
+	return u.Host
 }
 
 // ImportBinary copies a user-chosen binary into coreDir.
@@ -224,8 +344,16 @@ func parseProxy(raw string) (*url.URL, error) {
 }
 
 func downloadAndInstall(ctx context.Context, coreDir, proxyURL string, onProgress ProgressFunc) (string, error) {
+	return downloadAndInstallSource(ctx, coreDir, assetSource{
+		url:            assetURL,
+		attempts:       downloadAttempts,
+		allowSlowAbort: false,
+	}, proxyURL, onProgress)
+}
+
+func downloadAndInstallSource(ctx context.Context, coreDir string, src assetSource, proxyURL string, onProgress ProgressFunc) (string, error) {
 	zipPath := filepath.Join(coreDir, AssetName+".tmp")
-	if err := downloadAsset(ctx, zipPath, proxyURL, onProgress); err != nil {
+	if err := downloadAssetSource(ctx, zipPath, src, proxyURL, onProgress); err != nil {
 		if errors.Is(err, ErrHashMismatch) || fileSize(zipPath) > maxAssetBytes {
 			_ = os.Remove(zipPath)
 		}
@@ -245,8 +373,16 @@ func downloadAndInstall(ctx context.Context, coreDir, proxyURL string, onProgres
 	return filepath.Abs(dest)
 }
 
-func downloadAsset(ctx context.Context, dest, proxyURL string, onProgress ProgressFunc) error {
-	if err := fetchAsset(ctx, dest, proxyURL, onProgress); err != nil {
+func downloadAssetSource(ctx context.Context, dest string, src assetSource, proxyURL string, onProgress ProgressFunc) error {
+	if err := fetchURL(ctx, fetchSpec{
+		dest:           dest,
+		url:            src.url,
+		proxyURL:       proxyURL,
+		maxBytes:       maxAssetBytes,
+		fallbackTotal:  AssetSize,
+		attempts:       src.attempts,
+		allowSlowAbort: src.allowSlowAbort,
+	}, onProgress); err != nil {
 		return err
 	}
 	return verifyAssetHash(dest)
@@ -254,11 +390,13 @@ func downloadAsset(ctx context.Context, dest, proxyURL string, onProgress Progre
 
 // fetchSpec is one resumable HTTP download. fallbackTotal is reported until the response has a length.
 type fetchSpec struct {
-	dest          string
-	url           string
-	proxyURL      string
-	maxBytes      int64
-	fallbackTotal int64
+	dest           string
+	url            string
+	proxyURL       string
+	maxBytes       int64
+	fallbackTotal  int64
+	attempts       int
+	allowSlowAbort bool
 }
 
 func fetchAsset(ctx context.Context, dest, proxyURL string, onProgress ProgressFunc) error {
@@ -281,6 +419,10 @@ func fetchURL(ctx context.Context, spec fetchSpec, onProgress ProgressFunc) erro
 			onProgress(fileSize(spec.dest), total.Load())
 		}
 	}
+	attempts := spec.attempts
+	if attempts <= 0 {
+		attempts = downloadAttempts
+	}
 	curl, err := lookupCurl()
 	// curl is preferred because its TLS stack finishes the release asset when net/http stops mid-body.
 	if err != nil && !errors.Is(err, exec.ErrNotFound) {
@@ -288,18 +430,18 @@ func fetchURL(ctx context.Context, spec fetchSpec, onProgress ProgressFunc) erro
 	}
 	report()
 	if err == nil {
-		return downloadWithRetry(ctx, spec.dest, spec.maxBytes, report, func(ctx context.Context, _ int64) error {
+		return downloadWithRetry(ctx, spec.dest, spec.maxBytes, attempts, spec.allowSlowAbort, report, func(ctx context.Context, _ int64) error {
 			return curlAttempt(ctx, curl, spec.dest, spec.proxyURL, spec.url)
 		})
 	}
-	return downloadWithRetry(ctx, spec.dest, spec.maxBytes, report, func(ctx context.Context, have int64) error {
+	return downloadWithRetry(ctx, spec.dest, spec.maxBytes, attempts, spec.allowSlowAbort, report, func(ctx context.Context, have int64) error {
 		return httpAttempt(ctx, spec, have, &total)
 	})
 }
 
-func downloadWithRetry(ctx context.Context, dest string, maxBytes int64, report func(), once func(context.Context, int64) error) error {
+func downloadWithRetry(ctx context.Context, dest string, maxBytes int64, attempts int, allowSlowAbort bool, report func(), once func(context.Context, int64) error) error {
 	var last error
-	for attempt := 1; attempt <= downloadAttempts; attempt++ {
+	for attempt := 1; attempt <= attempts; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -310,7 +452,7 @@ func downloadWithRetry(ctx context.Context, dest string, maxBytes int64, report 
 		if have > 0 {
 			downloadResumes.Add(1)
 		}
-		err := watchAttempt(ctx, dest, maxBytes, report, func(ctx context.Context) error {
+		err := watchAttempt(ctx, dest, maxBytes, allowSlowAbort, report, func(ctx context.Context) error {
 			return once(ctx, have)
 		})
 		if err == nil {
@@ -327,15 +469,21 @@ func downloadWithRetry(ctx context.Context, dest string, maxBytes int64, report 
 	return last
 }
 
-func watchAttempt(ctx context.Context, dest string, maxBytes int64, report func(), run func(context.Context) error) error {
+func watchAttempt(ctx context.Context, dest string, maxBytes int64, allowSlowAbort bool, report func(), run func(context.Context) error) error {
 	attemptCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- run(attemptCtx) }()
-	tick := time.NewTicker(stallPoll(downloadStall))
+	pollBase := downloadStall
+	if allowSlowAbort && downloadSlowWindow > 0 && downloadSlowWindow < pollBase {
+		pollBase = downloadSlowWindow
+	}
+	tick := time.NewTicker(stallPoll(pollBase))
 	defer tick.Stop()
 	last := fileSize(dest)
 	changed := time.Now()
+	windowStart := changed
+	windowBytes := last
 	for {
 		select {
 		case err := <-done:
@@ -363,6 +511,20 @@ func watchAttempt(ctx context.Context, dest string, maxBytes int64, report func(
 				<-done
 				return fmt.Errorf("download stalled after %s", downloadStall)
 			}
+			if allowSlowAbort && downloadSlowWindow > 0 && downloadMinSpeed > 0 {
+				if elapsed := time.Since(windowStart); elapsed >= downloadSlowWindow {
+					delta := sz - windowBytes
+					minDelta := int64(float64(downloadMinSpeed) * elapsed.Seconds())
+					if delta < minDelta {
+						cancel()
+						<-done
+						rate := int64(float64(delta) / elapsed.Seconds())
+						return fmt.Errorf("download too slow (%d B/s < %d B/s)", rate, downloadMinSpeed)
+					}
+					windowStart = time.Now()
+					windowBytes = sz
+				}
+			}
 		}
 	}
 }
@@ -379,7 +541,7 @@ func stallPoll(stall time.Duration) time.Duration {
 }
 
 func curlAttempt(ctx context.Context, curl, dest, proxyURL, rawURL string) error {
-	args := []string{"-sS", "-L", "--fail", "-C", "-", "-A", "proxy-box", "-o", dest, "-x", proxyURL}
+	args := []string{"-sS", "-L", "--fail", "--connect-timeout", "10", "-C", "-", "-A", "proxy-box", "-o", dest, "-x", proxyURL}
 	if proxyURL != "" {
 		args = append(args, "--noproxy", "")
 	}
@@ -504,11 +666,13 @@ func hashMatches(sum []byte) error {
 
 func httpClient(proxyURL string) (*http.Client, error) {
 	tr := &http.Transport{
-		Proxy:               nil,
-		DisableCompression:  true,
-		ForceAttemptHTTP2:   false,
-		TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{},
-		TLSHandshakeTimeout: 20 * time.Second,
+		Proxy:                 nil,
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		DisableCompression:    true,
+		ForceAttemptHTTP2:     false,
+		TLSNextProto:          map[string]func(string, *tls.Conn) http.RoundTripper{},
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
 	}
 	if proxyURL != "" {
 		u, err := parseProxy(proxyURL)

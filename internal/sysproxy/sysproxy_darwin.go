@@ -41,3 +41,8 @@ func RecoverIfStale(coreRunning bool) error {
 		return restoreDarwin(runHost, path)
 	})
 }
+
+// ActiveProxyURL returns "" on macOS; callers also inspect environment proxy variables.
+func ActiveProxyURL() string {
+	return ""
+}

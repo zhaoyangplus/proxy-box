@@ -91,6 +91,8 @@ build_app() {
   <string>${short}</string>
   <key>CFBundleExecutable</key>
   <string>ProxyBox</string>
+  <key>CFBundleIconFile</key>
+  <string>ProxyBox</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleInfoDictionaryVersion</key>
@@ -102,14 +104,35 @@ build_app() {
 </dict>
 </plist>
 EOF
-  cat > "$app/Contents/Resources/ICON.txt" <<'EOF'
-此应用包还没有 .icns 图标。
-有 codesign 时，构建脚本会做免费的 ad-hoc 签名：
-codesign --deep --force --sign - ProxyBox.app
-可以把 mihomo 放在 Contents/Resources/mihomo。
-EOF
+  if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+    iconset=$(mktemp -d)/ProxyBox.iconset
+    mkdir -p "$iconset"
+    src="$root/assets/icon-1024.png"
+    sips -z 16 16 "$src" --out "$iconset/icon_16x16.png" >/dev/null
+    sips -z 32 32 "$src" --out "$iconset/icon_16x16@2x.png" >/dev/null
+    sips -z 32 32 "$src" --out "$iconset/icon_32x32.png" >/dev/null
+    sips -z 64 64 "$src" --out "$iconset/icon_32x32@2x.png" >/dev/null
+    sips -z 128 128 "$src" --out "$iconset/icon_128x128.png" >/dev/null
+    sips -z 256 256 "$src" --out "$iconset/icon_128x128@2x.png" >/dev/null
+    sips -z 256 256 "$src" --out "$iconset/icon_256x256.png" >/dev/null
+    sips -z 512 512 "$src" --out "$iconset/icon_256x256@2x.png" >/dev/null
+    sips -z 512 512 "$src" --out "$iconset/icon_512x512.png" >/dev/null
+    cp "$src" "$iconset/icon_512x512@2x.png"
+    iconutil -c icns "$iconset" -o "$app/Contents/Resources/ProxyBox.icns"
+    rm -rf "$(dirname "$iconset")"
+  else
+    echo "sips or iconutil is missing. ProxyBox.app will have no .icns." >&2
+  fi
   mihomo_src=""
-  if [ -n "${PROXYBOX_MIHOMO:-}" ] && [ -f "${PROXYBOX_MIHOMO}" ]; then
+  if [ "$arch" = "amd64" ] && [ -n "${PROXYBOX_MIHOMO_AMD64:-}" ] && [ -f "${PROXYBOX_MIHOMO_AMD64}" ]; then
+    mihomo_src=$PROXYBOX_MIHOMO_AMD64
+  elif [ "$arch" = "arm64" ] && [ -n "${PROXYBOX_MIHOMO_ARM64:-}" ] && [ -f "${PROXYBOX_MIHOMO_ARM64}" ]; then
+    mihomo_src=$PROXYBOX_MIHOMO_ARM64
+  elif [ -f "$dist/mihomo-darwin-$arch" ]; then
+    mihomo_src=$dist/mihomo-darwin-$arch
+  elif [ -f "$root/dist/mihomo-darwin-$arch" ]; then
+    mihomo_src=$root/dist/mihomo-darwin-$arch
+  elif [ -n "${PROXYBOX_MIHOMO:-}" ] && [ -f "${PROXYBOX_MIHOMO}" ]; then
     mihomo_src=$PROXYBOX_MIHOMO
   elif [ -f "$root/dist/mihomo" ]; then
     mihomo_src=$root/dist/mihomo
@@ -119,6 +142,9 @@ EOF
   if [ -n "$mihomo_src" ]; then
     cp "$mihomo_src" "$app/Contents/Resources/mihomo"
     chmod 755 "$app/Contents/Resources/mihomo"
+    if [ -f "$root/assets/MIHOMO_NOTICE.txt" ]; then
+      cp "$root/assets/MIHOMO_NOTICE.txt" "$app/Contents/Resources/MIHOMO_NOTICE.txt"
+    fi
   fi
   if command -v codesign >/dev/null 2>&1; then
     codesign --deep --force --sign - "$app"

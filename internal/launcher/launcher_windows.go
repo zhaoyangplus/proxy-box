@@ -122,10 +122,8 @@ func CreateProxyDesktopShortcut(targetID, shortcutTitle, targetExePath string) (
 		return strings.ReplaceAll(s, "'", "''")
 	}
 
+	_ = targetExePath
 	iconLoc := selfExe + ",0"
-	if targetExePath != "" {
-		iconLoc = targetExePath + ",0"
-	}
 
 	psScript := fmt.Sprintf(
 		`$ws = New-Object -ComObject WScript.Shell; `+

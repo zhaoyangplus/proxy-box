@@ -3,8 +3,9 @@
 package desktop
 
 /*
-#cgo pkg-config: gtk+-3.0 webkit2gtk-4.1
+#cgo pkg-config: gtk+-3.0 webkit2gtk-4.1 gdk-pixbuf-2.0
 #include <gtk/gtk.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
 #include <webkit2/webkit2.h>
 #include <stdlib.h>
 #include <string.h>
@@ -80,6 +81,24 @@ int pb_desktop_open(const char *title, int width, int height, const char *data_d
 	gtk_widget_show_all(gWindow);
 	gReady = 1;
 	return 1;
+}
+
+void pb_desktop_set_icon_png(const unsigned char *data, int n) {
+	if (!gWindow || !data || n <= 0) return;
+	GError *err = NULL;
+	GdkPixbufLoader *loader = gdk_pixbuf_loader_new();
+	if (!loader) return;
+	if (!gdk_pixbuf_loader_write(loader, data, (gsize)n, &err)) {
+		if (err) g_error_free(err);
+		g_object_unref(loader);
+		return;
+	}
+	if (!gdk_pixbuf_loader_close(loader, &err)) {
+		if (err) g_error_free(err);
+	}
+	GdkPixbuf *pix = gdk_pixbuf_loader_get_pixbuf(loader);
+	if (pix) gtk_window_set_icon(GTK_WINDOW(gWindow), pix);
+	g_object_unref(loader);
 }
 
 void pb_desktop_close(void) {
@@ -213,6 +232,9 @@ func New(opt WindowOptions) (App, error) {
 	defer C.free(unsafe.Pointer(data))
 	if C.pb_desktop_open(title, C.int(opt.Width), C.int(opt.Height), data) == 0 {
 		return nil, ErrNoNative
+	}
+	if len(windowIconPNG) > 0 {
+		C.pb_desktop_set_icon_png((*C.uchar)(unsafe.Pointer(&windowIconPNG[0])), C.int(len(windowIconPNG)))
 	}
 	app := &gtkApp{opt: opt}
 	gtkCurrent = app
