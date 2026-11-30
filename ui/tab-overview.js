@@ -71,7 +71,8 @@
       bypassSwitch: PB.sw(!!(status.settings && status.settings.bypassCN), 'id="ovBypass" aria-label="绕过中国大陆"', bypassBusy),
       geo: O.geoStatus(status, event),
       subs: subs,
-      apps: O.appsSummary(PB.state.snapshot && PB.state.snapshot.appConfig)
+      apps: O.appsSummary(PB.state.snapshot && PB.state.snapshot.appConfig),
+      platform: PB.state && PB.state.platform
     };
   }
 
@@ -94,7 +95,8 @@
       geoKind: model.geo.kind,
       geoRetry: model.geo.retry,
       subs: model.subs,
-      apps: model.apps.text
+      apps: model.apps.text,
+      os: (model.platform && model.platform.os) || ""
     });
   }
 
@@ -454,4 +456,8 @@
       if (msg.type === "sync") queueOverview();
     }
   });
+
+  if (typeof PB.on === "function") {
+    PB.on("platform", function () { paint(); });
+  }
 })();

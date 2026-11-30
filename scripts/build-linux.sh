@@ -1,0 +1,96 @@
+#!/bin/sh
+# PROXYBOX_DIST overrides the output directory. Default: <repo>/dist
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+cd "$root"
+
+if [ "$#" -eq 0 ]; then
+  arches="amd64 arm64"
+else
+  arches=$*
+fi
+
+version=$(tr -d '[:space:]' < "$root/VERSION")
+rest=${version#v}
+if [ "$rest" = "$version" ]; then
+  echo "VERSION must look like vMAJOR.MINOR.PATCH" >&2
+  exit 1
+fi
+old_ifs=$IFS
+IFS=.
+set -- $rest
+IFS=$old_ifs
+if [ "$#" -ne 3 ]; then
+  echo "VERSION must look like vMAJOR.MINOR.PATCH" >&2
+  exit 1
+fi
+case $1$2$3 in
+  *[!0-9]*)
+    echo "VERSION must look like vMAJOR.MINOR.PATCH" >&2
+    exit 1
+    ;;
+esac
+if [ -z "$1" ] || [ -z "$2" ] || [ -z "$3" ]; then
+  echo "VERSION must look like vMAJOR.MINOR.PATCH" >&2
+  exit 1
+fi
+
+dist=${PROXYBOX_DIST:-$root/dist}
+mkdir -p "$dist"
+export CGO_ENABLED=0
+
+hash_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1"
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1"
+  fi
+}
+
+build_arch() {
+  arch=$1
+  case $arch in
+    amd64|arm64) ;;
+    *)
+      echo "unsupported arch: $arch" >&2
+      exit 1
+      ;;
+  esac
+  stage=$(mktemp -d)
+  pack=$stage/ProxyBox-linux-$arch
+  mkdir -p "$pack"
+  GOOS=linux GOARCH="$arch" go build -ldflags "-s -w -X main.appVersion=${version}" -o "$pack/ProxyBox" .
+  chmod 755 "$pack/ProxyBox"
+  cat > "$pack/proxy-box.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Proxy Box
+Comment=Local proxy workbench
+Exec=ProxyBox
+Terminal=false
+Categories=Network;
+StartupNotify=true
+EOF
+  cat > "$pack/INSTALL.txt" <<'EOF'
+安装 Proxy Box（Linux）
+
+1. 解压本压缩包。
+2. 桌面窗口需要 WebKitGTK 4.1 和 GTK 3。
+   Ubuntu 24.04 安装运行库：sudo apt-get install libwebkit2gtk-4.1-0 libgtk-3-0
+3. chmod 755 ProxyBox
+4. 运行 ./ProxyBox
+5. 没有 WebKitGTK 时，用浏览器界面：./ProxyBox --web
+6. 可选：把 proxy-box.desktop 复制到 ~/.local/share/applications/，并把 Exec 改成 ProxyBox 的绝对路径。
+EOF
+  archive=$dist/ProxyBox-linux-$arch.tar.gz
+  rm -f "$archive"
+  tar -C "$stage" -czf "$archive" "ProxyBox-linux-$arch"
+  rm -rf "$stage"
+  hash_file "$archive"
+}
+
+for arch in $arches; do
+  build_arch "$arch"
+done

@@ -142,7 +142,7 @@
   }
 
   function copyEnv() {
-    var snippet = L.envSnippet(port());
+    var snippet = L.envSnippet(port(), PB.state && PB.state.platform);
     if (!snippet) {
       PB.toast("AI 端口未知", { tone: "err" });
       return;
