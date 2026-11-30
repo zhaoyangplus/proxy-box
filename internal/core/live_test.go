@@ -46,7 +46,7 @@ func TestLiveMihomo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !fileHasMZ(binary) {
+	if !binaryHeaderOK(binary) {
 		t.Fatal("imported exe has no MZ")
 	}
 
@@ -79,7 +79,7 @@ func TestLiveMihomo(t *testing.T) {
 		if !strings.EqualFold(filepath.Dir(got), dlDir) && !strings.EqualFold(filepath.Dir(got), absPath(t, dlDir)) {
 			t.Fatalf("download installed to %s", got)
 		}
-		if !fileHasMZ(got) {
+		if !binaryHeaderOK(got) {
 			t.Fatal("downloaded exe has no MZ")
 		}
 		t.Logf("ensure_binary %s bytes %d resumes %d", got, last, downloadResumes.Load())

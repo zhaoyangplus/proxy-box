@@ -112,7 +112,7 @@ func (m *Manager) Start(ctx context.Context, binaryPath string, params ConfigPar
 	if _, statErr := os.Stat(binaryPath); statErr != nil {
 		return Status{}, statErr
 	}
-	if !fileHasMZ(binaryPath) {
+	if !binaryHeaderOK(binaryPath) {
 		return Status{}, ErrNoPE
 	}
 	binaryPath, err = filepath.Abs(binaryPath)
