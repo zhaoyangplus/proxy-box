@@ -40,7 +40,12 @@ short=$1.$2.$3
 
 dist=${PROXYBOX_DIST:-$root/dist}
 mkdir -p "$dist"
-export CGO_ENABLED=0
+if [ "$(uname -s)" != "Darwin" ]; then
+  echo "macOS native build needs a Mac so WKWebView and the status item can be linked." >&2
+  echo "On this host, build the browser fallback instead: CGO_ENABLED=0 go build -tags webonly ." >&2
+  exit 1
+fi
+export CGO_ENABLED=1
 
 hash_file() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -62,7 +67,12 @@ build_app() {
   stage=$(mktemp -d)
   app=$stage/ProxyBox.app
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-  GOOS=darwin GOARCH="$arch" go build -ldflags "-s -w -X main.appVersion=${version}" -o "$app/Contents/MacOS/ProxyBox" .
+  case $arch in
+    amd64) cgo_arch="-arch x86_64" ;;
+    arm64) cgo_arch="-arch arm64" ;;
+  esac
+  CGO_ENABLED=1 CGO_CFLAGS="$cgo_arch" CGO_LDFLAGS="$cgo_arch" \
+    GOOS=darwin GOARCH="$arch" go build -ldflags "-s -w -X main.appVersion=${version}" -o "$app/Contents/MacOS/ProxyBox" .
   chmod 755 "$app/Contents/MacOS/ProxyBox"
   cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

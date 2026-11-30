@@ -66,10 +66,61 @@ void pb_desktop_wake(void) {
 	});
 }
 
+static NSMenuItem *pb_edit_item(NSString *title, SEL action, NSString *key) {
+	NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:key];
+	return item;
+}
+
+static void pb_install_menu(void) {
+	NSMenu *bar = [[NSMenu alloc] init];
+	NSMenuItem *appItem = [[NSMenuItem alloc] init];
+	NSMenu *appMenu = [[NSMenu alloc] init];
+	NSMenuItem *quit = pb_edit_item(@"Quit", @selector(terminate:), @"q");
+	NSMenuItem *closeItem = pb_edit_item(@"Close", @selector(performClose:), @"w");
+	[appMenu addItem:quit];
+	[appMenu addItem:closeItem];
+	[quit release];
+	[closeItem release];
+	[appItem setSubmenu:appMenu];
+	[bar addItem:appItem];
+	[appMenu release];
+	[appItem release];
+
+	NSMenuItem *editItem = [[NSMenuItem alloc] init];
+	NSMenu *edit = [[NSMenu alloc] initWithTitle:@"Edit"];
+	NSMenuItem *undo = pb_edit_item(@"Undo", @selector(undo:), @"z");
+	NSMenuItem *redo = pb_edit_item(@"Redo", @selector(redo:), @"Z");
+	[redo setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagShift];
+	NSMenuItem *cut = pb_edit_item(@"Cut", @selector(cut:), @"x");
+	NSMenuItem *copy = pb_edit_item(@"Copy", @selector(copy:), @"c");
+	NSMenuItem *paste = pb_edit_item(@"Paste", @selector(paste:), @"v");
+	NSMenuItem *selectAll = pb_edit_item(@"Select All", @selector(selectAll:), @"a");
+	[edit addItem:undo];
+	[edit addItem:redo];
+	[edit addItem:[NSMenuItem separatorItem]];
+	[edit addItem:cut];
+	[edit addItem:copy];
+	[edit addItem:paste];
+	[edit addItem:selectAll];
+	[undo release];
+	[redo release];
+	[cut release];
+	[copy release];
+	[paste release];
+	[selectAll release];
+	[editItem setSubmenu:edit];
+	[bar addItem:editItem];
+	[edit release];
+	[editItem release];
+	[NSApp setMainMenu:bar];
+	[bar release];
+}
+
 int pb_desktop_open(const char *title, int width, int height) {
 	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
 	[NSApplication sharedApplication];
 	[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+	pb_install_menu();
 	if (width < 1) width = 1180;
 	if (height < 1) height = 780;
 	NSRect frame = NSMakeRect(0, 0, (CGFloat)width, (CGFloat)height);
@@ -249,9 +300,12 @@ import "C"
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"sync"
 	"unsafe"
 )
+
+func init() { runtime.LockOSThread() }
 
 // WKWebView uses the process default data store. DataDir stays on the options for callers.
 type cocoaApp struct {

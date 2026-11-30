@@ -10,12 +10,11 @@ on:
 permissions:
   contents: read
 
-env:
-  CGO_ENABLED: "0"
-
 jobs:
   build-windows:
     runs-on: windows-latest
+    env:
+      CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -39,6 +38,8 @@ jobs:
 
   build-darwin:
     runs-on: macos-15
+    env:
+      CGO_ENABLED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -50,22 +51,28 @@ jobs:
         env:
           GOOS: darwin
           GOARCH: arm64
+          CGO_CFLAGS: "-arch arm64"
+          CGO_LDFLAGS: "-arch arm64"
         run: go build -o "$RUNNER_TEMP/ProxyBox-darwin-arm64" .
       - name: Build darwin amd64
         env:
           GOOS: darwin
           GOARCH: amd64
+          CGO_CFLAGS: "-arch x86_64"
+          CGO_LDFLAGS: "-arch x86_64"
         run: go build -o "$RUNNER_TEMP/ProxyBox-darwin-amd64" .
 
   build-linux-amd64:
     runs-on: ubuntu-24.04
+    env:
+      CGO_ENABLED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - name: Install WebKitGTK build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev pkg-config
       - name: Test
         run: go test ./...
       - name: Build linux amd64
@@ -73,21 +80,24 @@ jobs:
           GOOS: linux
           GOARCH: amd64
         run: go build -o "$RUNNER_TEMP/ProxyBox-linux-amd64" .
-      - name: Build linux arm64
+      - name: Build webonly fallback
         env:
+          CGO_ENABLED: "0"
           GOOS: linux
-          GOARCH: arm64
-        run: go build -o "$RUNNER_TEMP/ProxyBox-linux-arm64" .
+          GOARCH: amd64
+        run: go build -tags webonly -o "$RUNNER_TEMP/ProxyBox-linux-amd64-webonly" .
 
   build-linux-arm64:
     runs-on: ubuntu-24.04-arm
+    env:
+      CGO_ENABLED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - name: Install WebKitGTK build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev pkg-config
       - name: Test
         run: go test ./...
       - name: Build linux arm64
@@ -95,8 +105,9 @@ jobs:
           GOOS: linux
           GOARCH: arm64
         run: go build -o "$RUNNER_TEMP/ProxyBox-linux-arm64" .
-      - name: Build linux amd64
+      - name: Build webonly fallback
         env:
+          CGO_ENABLED: "0"
           GOOS: linux
-          GOARCH: amd64
-        run: go build -o "$RUNNER_TEMP/ProxyBox-linux-amd64" .
+          GOARCH: arm64
+        run: go build -tags webonly -o "$RUNNER_TEMP/ProxyBox-linux-arm64-webonly" .

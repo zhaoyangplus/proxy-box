@@ -38,7 +38,12 @@ fi
 
 dist=${PROXYBOX_DIST:-$root/dist}
 mkdir -p "$dist"
-export CGO_ENABLED=0
+if [ "$(uname -s)" != "Linux" ]; then
+  echo "Linux native build needs a Linux host with WebKitGTK, GTK 3, and libdbus." >&2
+  echo "On this host, build the browser fallback instead: CGO_ENABLED=0 go build -tags webonly ." >&2
+  exit 1
+fi
+export CGO_ENABLED=1
 
 hash_file() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -60,7 +65,7 @@ build_arch() {
   stage=$(mktemp -d)
   pack=$stage/ProxyBox-linux-$arch
   mkdir -p "$pack"
-  GOOS=linux GOARCH="$arch" go build -ldflags "-s -w -X main.appVersion=${version}" -o "$pack/ProxyBox" .
+  CGO_ENABLED=1 GOOS=linux GOARCH="$arch" go build -ldflags "-s -w -X main.appVersion=${version}" -o "$pack/ProxyBox" .
   chmod 755 "$pack/ProxyBox"
   cat > "$pack/proxy-box.desktop" <<'EOF'
 [Desktop Entry]

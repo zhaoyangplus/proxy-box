@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -165,7 +166,11 @@ func builtinBinaryPaths() []string {
 	name := mihomoBinaryName()
 	paths := make([]string, 0, 2)
 	if exe, err := os.Executable(); err == nil {
-		paths = append(paths, filepath.Join(filepath.Dir(exe), name))
+		dir := filepath.Dir(exe)
+		paths = append(paths, filepath.Join(dir, name))
+		if runtime.GOOS == "darwin" {
+			paths = append(paths, filepath.Join(dir, "..", "Resources", name))
+		}
 	}
 	paths = append(paths, filepath.Join(proxyBoxCoreDir(), name))
 	return paths

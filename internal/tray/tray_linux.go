@@ -224,17 +224,22 @@ int pb_tray_connect(const char *tip) {
 		"/StatusNotifierWatcher",
 		"org.kde.StatusNotifierWatcher",
 		"RegisterStatusNotifierItem");
-	if (call && service) {
-		if (dbus_message_append_args(call, DBUS_TYPE_STRING, &service, DBUS_TYPE_INVALID)) {
-			DBusError werr;
-			dbus_error_init(&werr);
-			DBusMessage *reply = dbus_connection_send_with_reply_and_block(conn, call, 500, &werr);
-			if (dbus_error_is_set(&werr)) dbus_error_free(&werr);
-			if (reply) dbus_message_unref(reply);
-		}
-		dbus_message_unref(call);
-	} else if (call) {
-		dbus_message_unref(call);
+	int registered = 0;
+	if (call && service && dbus_message_append_args(call, DBUS_TYPE_STRING, &service, DBUS_TYPE_INVALID)) {
+		DBusError werr;
+		dbus_error_init(&werr);
+		DBusMessage *reply = dbus_connection_send_with_reply_and_block(conn, call, 500, &werr);
+		if (!dbus_error_is_set(&werr) && reply) registered = 1;
+		if (dbus_error_is_set(&werr)) dbus_error_free(&werr);
+		if (reply) dbus_message_unref(reply);
+	}
+	if (call) dbus_message_unref(call);
+	if (!registered) {
+		dbus_connection_unregister_object_path(conn, "/StatusNotifierItem");
+		dbus_connection_close(conn);
+		dbus_connection_unref(conn);
+		conn = NULL;
+		return 0;
 	}
 	return 1;
 }
@@ -292,6 +297,7 @@ static void pb_tray_on_item(GtkMenuItem *item, gpointer data) {
 static void pb_menu_done(GtkWidget *menu, gpointer data) {
 	(void)data;
 	gtk_widget_destroy(menu);
+	g_object_unref(menu);
 }
 
 void *pb_tray_menu_new(void) {
@@ -306,7 +312,7 @@ void *pb_tray_menu_new(void) {
 void pb_tray_menu_popup(void *menu) {
 	if (!menu) return;
 	gtk_widget_show_all(GTK_WIDGET(menu));
-	gtk_menu_popup(GTK_MENU(menu), NULL, NULL, NULL, NULL, 0, gtk_get_current_event_time());
+	gtk_menu_popup_at_pointer(GTK_MENU(menu), NULL);
 }
 
 void pb_tray_menu_sep(void *menu) {

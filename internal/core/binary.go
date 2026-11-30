@@ -158,7 +158,20 @@ func siblingBinary() (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return validLocalBinary(filepath.Join(filepath.Dir(exe), BinaryFileName))
+	for _, path := range siblingCandidatePaths(runtime.GOOS, filepath.Dir(exe), BinaryFileName) {
+		if found, ok := validLocalBinary(path); ok {
+			return found, true
+		}
+	}
+	return "", false
+}
+
+func siblingCandidatePaths(goos, exeDir, name string) []string {
+	paths := []string{filepath.Join(exeDir, name)}
+	if goos == "darwin" {
+		paths = append(paths, filepath.Join(exeDir, "..", "Resources", name))
+	}
+	return paths
 }
 
 func platformCoreBinary() (string, bool) {

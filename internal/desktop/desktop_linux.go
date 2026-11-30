@@ -181,9 +181,12 @@ import "C"
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"sync"
 	"unsafe"
 )
+
+func init() { runtime.LockOSThread() }
 
 // Linux closes the window instead of minimizing it to the tray.
 type gtkApp struct {
@@ -232,10 +235,13 @@ func (a *gtkApp) Close() {
 		return
 	}
 	a.closed = true
-	a.onUI(func() { C.pb_desktop_close() })
 	if gtkCurrent == a {
 		gtkCurrent = nil
 	}
+	if !gtkLoopRunning() {
+		return
+	}
+	a.onUI(func() { C.pb_desktop_close() })
 }
 
 func (a *gtkApp) Dispatch(fn func()) {
@@ -253,10 +259,14 @@ func (a *gtkApp) Dispatch(fn func()) {
 }
 
 func (a *gtkApp) Terminate() {
-	if a == nil {
+	if a == nil || !gtkLoopRunning() {
 		return
 	}
 	a.onUI(func() { C.pb_desktop_terminate() })
+}
+
+func gtkLoopRunning() bool {
+	return C.pb_desktop_ready() != 0 && C.gtk_main_level() != 0
 }
 
 func (a *gtkApp) Show() {

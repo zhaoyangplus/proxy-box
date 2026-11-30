@@ -130,7 +130,7 @@ static void pb_tray_remove_main(void) {
 
 void pb_tray_remove(void) {
 	if (![NSThread isMainThread]) {
-		dispatch_sync(dispatch_get_main_queue(), ^{
+		dispatch_async(dispatch_get_main_queue(), ^{
 			pb_tray_remove_main();
 		});
 		return;
