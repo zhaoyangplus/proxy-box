@@ -26,10 +26,11 @@ jobs:
       - name: Test
         shell: bash
         run: |
+          set +e
           go test ./... 2>&1 | tee test.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            grep -E '^(--- FAIL:|FAIL\t|    .*_test\.go:)' test.log | head -n 40 | while IFS= read -r line; do
+            grep -E '(--- FAIL:|FAIL\t|_test\.go:[0-9]+:)' test.log | head -n 40 | while IFS= read -r line; do
               echo "::error::$line"
             done
           fi
@@ -58,10 +59,11 @@ jobs:
       - name: Test
         shell: bash
         run: |
+          set +e
           go test ./... 2>&1 | tee test.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            grep -E '^(--- FAIL:|FAIL\t|    .*_test\.go:)' test.log | head -n 40 | while IFS= read -r line; do
+            grep -E '(--- FAIL:|FAIL\t|_test\.go:[0-9]+:)' test.log | head -n 40 | while IFS= read -r line; do
               echo "::error::$line"
             done
           fi
@@ -96,10 +98,11 @@ jobs:
       - name: Test
         shell: bash
         run: |
+          set +e
           go test ./... 2>&1 | tee test.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            grep -E '^(--- FAIL:|FAIL\t|    .*_test\.go:)' test.log | head -n 40 | while IFS= read -r line; do
+            grep -E '(--- FAIL:|FAIL\t|_test\.go:[0-9]+:)' test.log | head -n 40 | while IFS= read -r line; do
               echo "::error::$line"
             done
           fi
@@ -131,10 +134,11 @@ jobs:
       - name: Test
         shell: bash
         run: |
+          set +e
           go test ./... 2>&1 | tee test.log
           rc=${PIPESTATUS[0]}
           if [ "$rc" -ne 0 ]; then
-            grep -E '^(--- FAIL:|FAIL\t|    .*_test\.go:)' test.log | head -n 40 | while IFS= read -r line; do
+            grep -E '(--- FAIL:|FAIL\t|_test\.go:[0-9]+:)' test.log | head -n 40 | while IFS= read -r line; do
               echo "::error::$line"
             done
           fi
