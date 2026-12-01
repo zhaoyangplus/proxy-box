@@ -95,6 +95,13 @@
       else search.oninput = onInput;
     }
     if (!PB.mountSeg) return;
+    var filterSeg = rootEl.querySelector("#route-filter");
+    if (filterSeg) {
+      PB.mountSeg(filterSeg, function (value) {
+        routeFilter = value || "all";
+        show();
+      });
+    }
     var segs = rootEl.querySelectorAll(".route-row .seg");
     for (var i = 0; i < segs.length; i++) {
       (function (seg) {

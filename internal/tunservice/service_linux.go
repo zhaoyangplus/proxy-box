@@ -36,8 +36,11 @@ func Install(coreDir string) error {
 	if err != nil {
 		return err
 	}
-	bin := filepath.Join(coreDir, BinaryName())
 	if plan == "setcap" {
+		bin, err := locateMihomo(coreDir)
+		if err != nil {
+			return err
+		}
 		return exec.Command("pkexec", "setcap", "cap_net_admin,cap_net_bind_service,cap_dac_read_search+ep", bin).Run()
 	}
 	exe, err := os.Executable()
@@ -64,11 +67,8 @@ func systemdQuote(s string) string {
 }
 
 func Uninstall(coreDir string) error {
-	if coreDir != "" {
-		bin := filepath.Join(coreDir, BinaryName())
-		if _, err := os.Stat(bin); err == nil {
-			_ = exec.Command("pkexec", "setcap", "-r", bin).Run()
-		}
+	if bin, err := locateMihomo(coreDir); err == nil {
+		_ = exec.Command("pkexec", "setcap", "-r", bin).Run()
 	}
 	_ = exec.Command("pkexec", "systemctl", "disable", "--now", "proxybox-tun.service").Run()
 	_ = exec.Command("pkexec", "rm", "-f", "/etc/systemd/system/proxybox-tun.service", "/run/proxybox-tun.sock").Run()

@@ -7,7 +7,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 )
+
+// loopbackClient never consults HTTP_PROXY. The helper listens on 127.0.0.1.
+var loopbackClient = &http.Client{
+	Timeout:   5 * time.Second,
+	Transport: &http.Transport{Proxy: nil},
+}
 
 // Client calls a running helper.
 type Client struct {
@@ -36,7 +43,7 @@ func (c Client) Running(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	req.Header.Set(tokenHeader, hex.EncodeToString(c.Token))
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := loopbackClient.Do(req)
 	if err != nil {
 		return false, err
 	}
@@ -67,7 +74,7 @@ func (c Client) post(ctx context.Context, path string, body any) error {
 		return err
 	}
 	req.Header.Set(tokenHeader, hex.EncodeToString(c.Token))
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := loopbackClient.Do(req)
 	if err != nil {
 		return err
 	}

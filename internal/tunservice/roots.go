@@ -52,7 +52,7 @@ func Probe(coreDir string) (installed bool, running bool) {
 			return true, on
 		}
 	}
-	if CapsReady(filepath.Join(coreDir, BinaryName())) {
+	if path, err := locateMihomo(coreDir); err == nil && CapsReady(path) {
 		return true, false
 	}
 	return false, false

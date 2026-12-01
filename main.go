@@ -643,7 +643,13 @@ func runTunCommand(resident, install, uninstall bool, coreDir string) int {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())
+		if strings.TrimSpace(coreDir) != "" {
+			_ = tunservice.WriteTokenFile(filepath.Join(coreDir, tunservice.ServiceErrFile), []byte(err.Error()))
+		}
 		return 1
+	}
+	if strings.TrimSpace(coreDir) != "" {
+		_ = os.Remove(filepath.Join(coreDir, tunservice.ServiceErrFile))
 	}
 	return 0
 }

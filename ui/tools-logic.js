@@ -201,6 +201,12 @@
     var tun = state.tun || {};
     var modeText = tun.enabled ? "TUN 全协议接管" : "免 TUN 精准模式";
     var capsule = !tun.serviceInstalled ? "未安装" : (tun.serviceRunning ? "运行中" : "已授权");
+    var filter = state.filter === "configured" || state.filter === "running" ? state.filter : "all";
+    var filterSeg = u.segHTML("route-filter", [
+      { v: "all", html: "全部" },
+      { v: "configured", html: "已配置" },
+      { v: "running", html: "运行中" }
+    ], filter, "sm");
     var apps = filterApps(state.apps, state.query, state.filter);
     var rows = apps.map(function (app) {
       var policy = app.policy || "default";
@@ -223,9 +229,7 @@
       '<button type="button" class="btn sm plain" data-act="tun-uninstall">卸载服务</button></div></section>' +
       '<section class="card route-card"><div class="route-tools">' +
       '<input class="field" data-act="route-search" placeholder="搜索应用" value="' + u.esc(state.query || "") + '">' +
-      '<div class="seg sm"><button type="button" class="seg-btn' + (state.filter !== "configured" && state.filter !== "running" ? " is-active" : "") + '" data-act="route-filter" data-filter="all">全部</button>' +
-      '<button type="button" class="seg-btn' + (state.filter === "configured" ? " is-active" : "") + '" data-act="route-filter" data-filter="configured">已配置</button>' +
-      '<button type="button" class="seg-btn' + (state.filter === "running" ? " is-active" : "") + '" data-act="route-filter" data-filter="running">运行中</button></div>' +
+      filterSeg +
       '<button type="button" class="btn sm" data-act="route-refresh">刷新进程</button>' +
       '<button type="button" class="btn sm" data-act="route-add">添加应用</button></div>' +
       '<div class="list">' + (rows || '<p class="caption">没有匹配的应用</p>') + "</div></section>";

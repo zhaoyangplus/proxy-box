@@ -9,6 +9,9 @@ import (
 
 var errTokenMissing = errors.New("tun token missing")
 
+// ServiceErrFile is the elevated helper's last install or uninstall error.
+const ServiceErrFile = "tun-service.err"
+
 // RunForeground listens on 127.0.0.1 until the process is killed.
 func RunForeground(coreDir string) error {
 	if coreDir == "" {

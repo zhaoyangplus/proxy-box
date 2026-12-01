@@ -43,6 +43,27 @@ func TestListenPublishesAddress(t *testing.T) {
 	}
 }
 
+func TestResolveMihomoPrefersAppDir(t *testing.T) {
+	app := t.TempDir()
+	core := t.TempDir()
+	beside := filepath.Join(app, BinaryName())
+	if err := os.WriteFile(beside, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	inCore := filepath.Join(core, BinaryName())
+	if err := os.WriteFile(inCore, []byte("y"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := resolveMihomo(core, filepath.Join(app, "ProxyBox"))
+	if got != beside {
+		t.Fatalf("beside %s", got)
+	}
+	got = resolveMihomo(core, filepath.Join(t.TempDir(), "ProxyBox"))
+	if got != inCore {
+		t.Fatalf("core %s", got)
+	}
+}
+
 func containsPath(list []string, want string) bool {
 	for _, item := range list {
 		if filepath.Clean(item) == filepath.Clean(want) {

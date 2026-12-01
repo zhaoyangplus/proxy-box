@@ -3,7 +3,6 @@
 package tunservice
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +26,7 @@ func Install(coreDir string) error {
 		return err
 	}
 	plist := "/Library/LaunchDaemons/app.proxybox.tun.plist"
-	script := fmt.Sprintf("cat > %s <<'EOF'\n<?xml version=\"1.0\"?>\n<plist version=\"1.0\"><dict><key>Label</key><string>app.proxybox.tun</string><key>ProgramArguments</key><array><string>%s</string><string>--tun-service</string><string>--service-core</string><string>%s</string></array><key>RunAtLoad</key><true/></dict></plist>\nEOF\nlaunchctl bootstrap system %s || launchctl bootstrap system %s\n", plist, xmlEscape(exe), xmlEscape(coreDir), plist, plist)
+	script := launchdInstallScript(plist, xmlEscape(exe), xmlEscape(coreDir))
 	return exec.Command("osascript", "-e", "do shell script \""+escapeApple(script)+"\" with administrator privileges").Run()
 }
 
