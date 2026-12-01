@@ -19,7 +19,7 @@
 
   var PORTS = [
     ["mixed", "日常代理端口", "系统代理与浏览器使用", "globe", "var(--green)"],
-    ["ai", "AI 专属端口", "AI 工具固定使用", "sparkle", "var(--indigo)"],
+    ["ai", "专属通道端口", "专属应用与独立代理端口", "route", "var(--indigo)"],
     ["controller", "控制 API 端口", "external-controller，仅本机访问", "cpu", "#8e8e93"],
     ["speed", "测速端口", "测网速时独占，避免干扰正常流量", "gauge", "var(--blue)"]
   ];
@@ -29,9 +29,9 @@
     ["customCodexExe", "Codex 可执行文件路径", "留空则自动检测 codex.exe / codex.cmd"]
   ];
   var PREFS = [
-    ["autoOptimizeNode", "启动时自动优选 AI 专属节点", "按延迟选择合规地区中最快的节点"],
+    ["autoOptimizeNode", "启动时自动优选专属通道节点", "按延迟选择合规地区中最快的节点"],
     ["autoSyncOnChange", "节点变更时自动同步 AI 工具", "已托管的应用无需手动点同步"],
-    ["syncUserEnv", "写入 Windows 用户环境变量", "让新打开的终端默认走 AI 专属通道"],
+    ["syncUserEnv", "写入 Windows 用户环境变量", "让新打开的终端默认走专属通道"],
     ["minimizeToTray", "关闭窗口时最小化到托盘", "内核保持在后台运行"]
   ];
 

@@ -588,6 +588,12 @@
       '</button><button type="button" class="ibtn" data-act="speed" title="' + esc(speedTitle) + '" aria-label="测网速"' + speedDis + ">" + icon("gauge") + "</button></div>";
   }
 
+  function displayNodeName(name) {
+    var text = name == null ? "" : String(name);
+    if (text === "⚡ AI-Auto") return "自动优选";
+    return text;
+  }
+
   function nodeView(node, opt) {
     node = node || {};
     opt = opt || {};
@@ -596,9 +602,40 @@
       node: node,
       opt: opt,
       name: name,
+      label: displayNodeName(name),
       selected: opt.selected != null ? !!opt.selected : !!node.selected,
       utility: isUtilityNode(node),
     };
+  }
+
+  function routeNoticeHTML(apps, channel) {
+    if (channel !== "ai") return "";
+    var dedicated = [];
+    var list = apps || [];
+    for (var i = 0; i < list.length; i++) {
+      var app = list[i];
+      if (!app || !app.enabled || app.policy !== "dedicated") continue;
+      dedicated.push(app);
+    }
+    var action = dedicated.length ? "管理应用" : "去配置";
+    var text;
+    if (!dedicated.length) {
+      text = "当前仅内置 AI 域名走专属通道，可在「应用分流」中为任意应用指定此通道";
+    } else {
+      var names = [];
+      for (var n = 0; n < dedicated.length && names.length < 3; n++) {
+        var label = appLabel(dedicated[n]);
+        if (label) names.push(label);
+      }
+      text = "专属通道当前作用于：" + names.join("、") + " 等 " + dedicated.length + " 个应用及内置 AI 域名";
+    }
+    return '<div class="notice" data-ch="ai">' + icon("info") + "<span>" + esc(text) + "</span>" +
+      '<button type="button" class="btn sm" data-go="tools">' + esc(action) + "</button></div>";
+  }
+
+  function appLabel(app) {
+    var label = app.name || app.exeName || app.id || "";
+    return String(label).trim();
   }
 
   function tagsHTML(view) {
@@ -622,7 +659,7 @@
     var auto = view.node.isAuto ? '<span class="tag">自动</span>' : "";
     var speed = view.utility ? "" : metricHTML(speedBadge(view.node, view.opt));
     return '<article class="nd-card' + sel + '" data-id="' + esc(view.name) + '" tabindex="0" role="button" aria-pressed="' + (view.selected ? "true" : "false") + '">' +
-      '<div class="nd-top">' + flagHTML(view.node) + auto + '<div class="nd-name" title="' + esc(view.name) + '">' + esc(view.name) + "</div>" + check + "</div>" +
+      '<div class="nd-top">' + flagHTML(view.node) + auto + '<div class="nd-name" title="' + esc(view.label) + '">' + esc(view.label) + "</div>" + check + "</div>" +
       '<div class="nd-tags">' + tagsHTML(view) + "</div>" +
       '<div class="nd-foot">' + metricHTML(delayBadge(view.node, view.opt)) + speed + actsHTML(view.node, view.opt) + "</div></article>";
   }
@@ -637,7 +674,7 @@
     var proto = view.node.typeLabel || view.node.type || "—";
     var speed = view.utility ? '<span class="metric none">—</span>' : metricHTML(speedBadge(view.node, view.opt));
     return '<div class="nd-tr' + sel + '" data-id="' + esc(view.name) + '" tabindex="0" role="button" aria-pressed="' + (view.selected ? "true" : "false") + '">' +
-      '<div class="c-name">' + flagHTML(view.node) + auto + '<span class="ellipsis" title="' + esc(view.name) + '">' + esc(view.name) + via + "</span>" + rateHTML(view.name, view.utility) + check + "</div>" +
+      '<div class="c-name">' + flagHTML(view.node) + auto + '<span class="ellipsis" title="' + esc(view.label) + '">' + esc(view.label) + via + "</span>" + rateHTML(view.name, view.utility) + check + "</div>" +
       '<div class="c-proto">' + esc(proto) + "</div>" +
       '<div class="c-sub">' + esc(sub) + "</div>" +
       "<div>" + metricHTML(delayBadge(view.node, view.opt)) + "</div>" +
@@ -798,6 +835,8 @@
     emptyChips: emptyChips,
     emptyChipsHTML: emptyChipsHTML,
     clearChip: clearChip,
+    displayNodeName: displayNodeName,
+    routeNoticeHTML: routeNoticeHTML,
     nodeCardHTML: nodeCardHTML,
     nodeRowHTML: nodeRowHTML,
     reconcileSpeed: reconcileSpeed,

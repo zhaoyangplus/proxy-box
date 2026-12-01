@@ -158,6 +158,38 @@ test("geo status, hero progress, and jump summaries use real fields only", funct
   assert.equal(O.subsSummary(null, now).state, "error");
   const apps = O.appsSummary({ managedApps: { cursor: true, codex: true, antigravity: false, claude_code: false, extra: true } });
   assert.deepEqual({ on: apps.on, total: apps.total }, { on: 2, total: 4 });
+  assert.equal(apps.text, "2 / 4 个应用走专属通道");
+  assert.equal(O.MODE_TEXT.rule, "国内网站直连；已指定的专属应用与 AI 域名走专属通道；其余流量走日常代理。");
+  assert.equal(O.MODE_TEXT.global, "除局域网外的常规流量走日常代理；已指定的专属应用仍固定走专属通道。");
+  assert.equal(O.heroState({}).caption, "启动后日常代理与专属通道同时可用");
+  assert.equal(O.channelTile("ai", undefined, false, 0).title, "专属通道");
+});
+
+test("appsSummary counts app routes and stays safe without them", function () {
+  const routed = O.appsSummary({
+    appRoutes: [
+      { id: "a", enabled: true, policy: "dedicated" },
+      { id: "b", enabled: true, policy: "proxy" },
+      { id: "c", enabled: true, policy: "direct" },
+      { id: "d", enabled: true, policy: "default" },
+      { id: "e", enabled: false, policy: "dedicated" }
+    ]
+  }, { enabled: true });
+  assert.equal(routed.on, 3);
+  assert.equal(routed.dedicated, 1);
+  assert.equal(routed.text, "已配置 3 个应用分流（含 1 个专属）");
+  const proxyOnly = O.appsSummary({ appRoutes: [{ id: "b", enabled: true, policy: "proxy" }] });
+  assert.equal(proxyOnly.text, "已配置 1 个应用分流");
+  const empty = O.appsSummary({ appRoutes: [] });
+  assert.equal(empty.text, "未配置自定义应用 · 点击按应用分流");
+  const legacy = O.appsSummary({ managedApps: { cursor: true } });
+  assert.equal(legacy.on, 1);
+  assert.equal(legacy.total, 4);
+  const html = O.pageHTML({ apps: routed });
+  assert.match(html, /应用分流/);
+  assert.match(html, /#i-route/);
+  assert.equal(html.includes("AI 工具托管"), false);
+  assert.equal(html.includes("backdrop-filter"), false);
 });
 
 test("overview markup escapes hostile names and omits fake traffic", function () {

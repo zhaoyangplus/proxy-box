@@ -108,7 +108,8 @@ test("diagnostic html escapes details and draws the pass ring", function () {
   assert.match(html, new RegExp('stroke-dashoffset="' + (circ / 2).toFixed(1) + '"'));
   assert.match(html, /失败/);
   assert.match(html, /1 项异常/);
-  assert.match(html, /日常通道仅用于浏览/);
+  assert.match(html, /日常代理用于浏览器与常规流量/);
+  assert.match(html, /专属通道/);
   assert.equal(html.indexOf("127.0.0.1:"), -1);
   const issues = D.pageHTML(mapped, { onlyIssues: true, open: open });
   assert.equal(issues.indexOf("本地端口"), -1);
@@ -122,7 +123,8 @@ test("diagnostic html escapes details and draws the pass ring", function () {
   const loading = D.blockedHTML("");
   assert.match(loading, /正在诊断…/);
   assert.equal(loading.indexOf("前往总览"), -1);
-  assert.match(D.actionsHTML("ai"), /AI 专属/);
+  assert.match(D.actionsHTML("ai"), /专属通道/);
+  assert.equal(D.actionsHTML("ai").includes("AI 专属"), false);
   assert.match(D.actionsHTML("daily"), /日常代理/);
   assert.match(D.actionsHTML("ai"), /id="dgRun"/);
 });

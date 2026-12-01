@@ -69,7 +69,7 @@ func publicErr(err error) string {
 	case strings.Contains(msg, "mihomo not ready"):
 		return "内核没有在限定时间内就绪"
 	case strings.Contains(msg, "ports must differ"):
-		return "混合端口、控制端口和 AI 端口不能相同"
+		return "混合端口、控制端口和专属通道端口不能相同"
 	case strings.Contains(msg, "no free port"), strings.Contains(msg, "out of range"):
 		return "没有可用端口"
 	case msg == "mode is empty", strings.HasPrefix(msg, "mode \""):

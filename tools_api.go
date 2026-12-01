@@ -88,7 +88,7 @@ func (a *appRuntime) toggleApp(ctx context.Context, id string, enabled bool) (ms
 		}
 		port := a.core.Status().Ports.AIDedicated
 		if port <= 0 {
-			return "", detector.SystemSnapshot{}, errors.New("AI 专属端口未知")
+			return "", detector.SystemSnapshot{}, errors.New("专属通道端口未知")
 		}
 		summary, err := configurator.ApplyTarget(id, fmt.Sprintf("http://127.0.0.1:%d", port))
 		if err != nil {
@@ -153,7 +153,7 @@ func (a *appRuntime) handleOneClick(rw http.ResponseWriter, r *http.Request) {
 		writeUserErr(rw, err)
 		return
 	}
-	msg := fmt.Sprintf("已按 AI 专属端口 %d 配置已开启的应用", port)
+	msg := fmt.Sprintf("已按专属通道端口 %d 配置已开启的应用", port)
 	snap := a.snapshot()
 	if snap.ActiveClient.ControllerReachable {
 		if opt, oErr := detector.OptimizeClientNode(snap.ActiveClient); oErr == nil {
@@ -219,7 +219,7 @@ func (a *appRuntime) applyEnabledFromTray(balloon func(title, info string)) {
 	if snap.ActiveClient.ControllerReachable {
 		_, _ = detector.OptimizeClientNode(snap.ActiveClient)
 	}
-	balloon("免 TUN 代理已生效", fmt.Sprintf("已同步 AI 专属端口 %d", port))
+	balloon("免 TUN 代理已生效", fmt.Sprintf("已同步专属通道端口 %d", port))
 }
 
 func (a *appRuntime) syncLiveApps(cfg configstore.AppConfig, client detector.ProxyClientInfo, subs []configstore.Subscription, subErr error) (bool, string, error) {
@@ -238,7 +238,7 @@ func syncEnabledApps(cfg configstore.AppConfig, client detector.ProxyClientInfo,
 		return false, fmt.Sprintf("检测到代理源变更为 %s (%s)", client.Name, client.ProxyURL), nil
 	}
 	if client.DedicatedPort <= 0 {
-		return false, "", errors.New("AI 专属端口未知")
+		return false, "", errors.New("专属通道端口未知")
 	}
 	if _, err := configurator.ApplyAll(managedApplyOptions(cfg, client.DedicatedPort, cfg.SyncUserEnv)); err != nil {
 		return false, "", err
