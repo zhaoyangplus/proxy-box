@@ -85,7 +85,7 @@
   }
 
   function channelWord(ch) {
-    return ch === "ai" ? "AI 专属" : "日常代理";
+    return ch === "ai" ? "专属通道" : "日常代理";
   }
 
   function otherChannel(ch) {
@@ -256,6 +256,21 @@
   function emptyBox(icon, title, caption, extra) {
     return '<div class="empty"><div class="empty-ic">' + PB.ic(icon) + '</div><div class="empty-t">' + PB.esc(title) + "</div>" +
       (caption ? '<p class="caption">' + PB.esc(caption) + "</p>" : "") + (extra || "") + "</div>";
+  }
+
+  function paintRouteNotice() {
+    var host = document.getElementById("ndRoute");
+    if (!host || !F.routeNoticeHTML) return;
+    host.innerHTML = F.routeNoticeHTML(PB.state && PB.state.appRoutes, channel());
+  }
+
+  function loadAppRoutes() {
+    if (!PB.api) return Promise.resolve();
+    return PB.api("GET", "/api/apps/discover").then(function (res) {
+      if (!PB.state) return;
+      PB.state.appRoutes = (res && res.apps) || [];
+      paintRouteNotice();
+    }).catch(function () {});
   }
 
   function paintCount(filtering, rows, stat) {
@@ -1233,7 +1248,7 @@
         '<div class="acc-row">' +
         PB.segHTML("ndGroup", [
           { v: "daily", html: '<span class="ch-dot daily"></span>日常代理<span class="seg-badge" data-badge="daily" hidden></span>' },
-          { v: "ai", html: '<span class="ch-dot ai"></span>AI 专属<span class="seg-badge" data-badge="ai" hidden></span>' }
+          { v: "ai", html: '<span class="ch-dot ai"></span>专属通道<span class="seg-badge" data-badge="ai" hidden></span>' }
         ], ch, "tinted") +
         '<label class="search">' + PB.ic("search") +
         '<input class="field" id="ndQ" data-search type="text" role="searchbox" placeholder="' + searchBoxPlaceholder() + '" autocomplete="off" spellcheck="false" aria-label="搜索节点">' +
@@ -1253,6 +1268,7 @@
       paintFilters();
       paintActions();
       paintBadges();
+      paintRouteNotice();
       paintList();
       loadNodes();
     });
@@ -1294,11 +1310,13 @@
       active = true;
       useChannel(channel());
       sawCore = coreOn();
-      root.innerHTML = '<div id="ndList"></div>';
+      root.innerHTML = '<div id="ndRoute"></div><div id="ndList"></div>';
       listEl = document.getElementById("ndList");
       root.addEventListener("click", onPageClick);
       root.addEventListener("keydown", onPageKey);
       mountChrome();
+      paintRouteNotice();
+      loadAppRoutes();
       if (coreOn() && !(pools[channel()] && pools[channel()].length)) loading[channel()] = true;
       paintList();
       boot();
@@ -1327,7 +1345,10 @@
     onSSE: function (msg) {
       if (!msg) return;
       if (msg.type === "speedtest") onSpeedMsg(msg);
-      else if (msg.type === "sync") queueNodes();
+      else if (msg.type === "sync") {
+        queueNodes();
+        loadAppRoutes();
+      }
     },
     paintForBench: function (next) {
       view = next === "list" ? "list" : "card";

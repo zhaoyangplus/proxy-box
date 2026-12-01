@@ -39,14 +39,6 @@ function element(tag, attrs) {
       }
       return null;
     },
-    contains(other) {
-      let current = other;
-      while (current) {
-        if (current === this) return true;
-        current = current.parent;
-      }
-      return false;
-    },
     querySelector(selector) {
       const found = this.querySelectorAll(selector);
       return found.length ? found[0] : null;
@@ -71,17 +63,6 @@ function element(tag, attrs) {
       this.children.forEach(function (child) { child.parent = node; });
     }
   });
-  Object.defineProperty(node, "outerHTML", {
-    set(html) {
-      const parsed = parseFragment(html);
-      const parent = this.parent;
-      if (!parent) return;
-      const index = parent.children.indexOf(this);
-      parsed.children.forEach(function (child) { child.parent = parent; });
-      parent.children.splice.apply(parent.children, [index, 1].concat(parsed.children));
-      this.parent = null;
-    }
-  });
   return node;
 }
 
@@ -91,6 +72,19 @@ function textNode(value) {
 
 function matches(el, selector) {
   if (!el || el.tag === "#text") return false;
+  if (selector.indexOf(" ") >= 0) {
+    const parts = selector.split(/\s+/);
+    if (!matches(el, parts[parts.length - 1])) return false;
+    let p = el.parent;
+    while (p) {
+      if (matches(p, parts[0])) return true;
+      p = p.parent;
+    }
+    return false;
+  }
+  if (selector.charAt(0) === "#") {
+    return el.getAttribute("id") === selector.slice(1);
+  }
   if (selector.charAt(0) === ".") {
     return el.className.split(/\s+/).indexOf(selector.slice(1)) >= 0;
   }
@@ -124,7 +118,8 @@ function parseFragment(html) {
       const node = element(match[2].toLowerCase(), parseAttrs(match[3] || ""));
       stack[stack.length - 1].children.push(node);
       node.parent = stack[stack.length - 1];
-      if (!match[4]) stack.push(node);
+      const selfClose = !!match[4] || node.tag === "input";
+      if (!selfClose) stack.push(node);
       continue;
     }
     if (match[5]) {
@@ -137,63 +132,51 @@ function parseFragment(html) {
   return root;
 }
 
-function card(root, id) {
-  return root.querySelectorAll(".tool").find(function (node) {
-    return node.getAttribute("data-tid") === id;
-  });
-}
-
-function switchButton(root, id) {
-  const node = card(root, id);
-  assert.ok(node, "missing card " + id);
-  const button = node.querySelectorAll(".sw").find(function (item) {
-    return item.getAttribute("data-act") === "toggle";
-  });
-  assert.ok(button, "missing switch " + id);
-  return button;
-}
-
 function flush() {
   return new Promise(function (resolve) { setImmediate(resolve); });
 }
 
-test("AI tool switches update in place without leaving the page", async function () {
+test("app routing page updates policy, badge, and TUN toggle in place", async function () {
   const badges = [];
-  let release = null;
-  const targets = ["cursor", "antigravity", "claude_code", "codex"].map(function (id) {
-    return { id: id, enabledByUser: false, running: false, installed: true, settingsPath: "C:\\sandbox\\" + id };
-  });
+  const calls = [];
+  const segCallbacks = new Map();
+  let apps = [
+    { id: "cursor", name: "Cursor", exeName: "Cursor.exe", appRoot: "C:\\Apps\\Cursor", matchMode: "dir", policy: "default", enabled: false, running: true, processCount: 2 },
+    { id: "chrome", name: "Chrome", exeName: "chrome.exe", appRoot: "C:\\Apps\\Chrome", matchMode: "dir", policy: "default", enabled: false, running: true, processCount: 4 }
+  ];
+  let tun = { enabled: false, serviceInstalled: true, serviceRunning: true, stack: "mixed" };
+  let coreRefreshed = 0;
+
   const PB = {
-    state: {
-      current: "tools",
-      core: { aiDedicatedPort: 27892 },
-      snapshot: { targets: targets }
-    },
+    state: { current: "tools", appRoutes: [], tun: {} },
     current() { return this.state.current; },
     registerTab(id, tab) { this.tab = tab; },
     setBadge(key, text) { badges.push([key, text]); },
+    mountSeg(seg, cb) { segCallbacks.set(seg.getAttribute("data-app") || seg.getAttribute("id"), cb); },
     api(method, url, body) {
-      return new Promise(function (resolve) {
-        release = function () {
-          PB.state.snapshot = {
-            targets: targets.map(function (target) {
-              if (target.id !== body.targetId) return Object.assign({}, target);
-              return Object.assign({}, target, { enabledByUser: !!body.enabled });
-            })
-          };
-          targets.forEach(function (target) {
-            if (target.id === body.targetId) target.enabledByUser = !!body.enabled;
-          });
-          resolve({ snapshot: PB.state.snapshot, message: body.enabled ? "已开启" : "已关闭" });
-        };
-      });
+      calls.push([method, url, body]);
+      if (url === "/api/apps/discover") return Promise.resolve({ ok: true, apps: apps.map(function (a) { return Object.assign({}, a); }) });
+      if (url === "/api/tun/status") return Promise.resolve(Object.assign({}, tun));
+      if (url === "/api/apps/routes") {
+        apps = apps.map(function (a) {
+          if (a.id !== body.id) return a;
+          return Object.assign({}, a, { policy: body.policy, enabled: body.policy !== "default" });
+        });
+        return Promise.resolve({ ok: true });
+      }
+      if (url === "/api/tun/set") {
+        tun = Object.assign({}, tun, { enabled: !!body.enabled });
+        return Promise.resolve(Object.assign({}, tun));
+      }
+      return Promise.resolve({ ok: true });
     },
+    refreshCore() { coreRefreshed += 1; return Promise.resolve(); },
+    refreshSnapshot() { return Promise.resolve(); },
     toast() {},
     topbar() {},
-    refreshSnapshot() { return Promise.resolve(PB.state.snapshot); },
-    copyText() {},
-    confirmSheet() {}
+    confirmSheet(cfg) { if (cfg && cfg.onOk) cfg.onOk(); }
   };
+
   global.window = global;
   global.PB = PB;
   global.PBUtil = require("../ui/util.js");
@@ -203,32 +186,31 @@ test("AI tool switches update in place without leaving the page", async function
     addEventListener() {},
     getElementById() { return null; }
   };
+
   const source = fs.readFileSync(path.join(__dirname, "../ui/tab-tools.js"), "utf8");
   eval(source);
   const root = element("div");
   PB.tab.enter(root);
+  await flush();
+  await flush();
 
-  const order = ["antigravity", "claude_code", "codex"];
-  for (let i = 0; i < order.length; i++) {
-    const id = order[i];
-    const before = switchButton(root, id);
-    assert.equal(before.getAttribute("aria-checked"), "false", id + " starts off");
-    assert.equal(before.disabled, false, id + " starts enabled");
-    root.onclick({ target: before });
-    const pending = switchButton(root, id);
-    const pendingCard = card(root, id);
-    assert.equal(pending.getAttribute("aria-checked"), "true", id + " checks immediately");
-    assert.equal(pendingCard.className.split(/\s+/).indexOf("off") >= 0, false, id + " drops off");
-    assert.match(pendingCard.textContent, /AI 通道 :27892/, id + " shows the AI channel");
-    assert.deepEqual(badges[badges.length - 1], ["tools", String(i + 1)]);
-    assert.equal(card(root, "cursor").className.split(/\s+/).indexOf("off") >= 0, true);
-    release();
-    await flush();
-    await flush();
-    const settled = switchButton(root, id);
-    assert.equal(settled.getAttribute("aria-checked"), "true", id + " stays on");
-    assert.equal(settled.disabled, false, id + " leaves the busy state");
-    assert.match(card(root, id).textContent, /AI 通道 :27892/);
-    assert.equal(PB.state.current, "tools");
-  }
+  assert.equal(root.querySelectorAll(".route-row").length, 2);
+  assert.equal(root.querySelectorAll(".tool").length, 0);
+
+  // Switch Cursor to dedicated policy via mounted segmented control.
+  segCallbacks.get("cursor")("dedicated");
+  await flush();
+  await flush();
+  assert.equal(calls.some(function (c) { return c[1] === "/api/apps/routes" && c[2].id === "cursor" && c[2].policy === "dedicated"; }), true);
+  assert.deepEqual(badges[badges.length - 1], ["tools", "1"]);
+
+  // Toggle TUN on.
+  const sw = root.querySelector(".sw");
+  assert.ok(sw);
+  root.onclick({ target: sw });
+  await flush();
+  await flush();
+  assert.equal(calls.some(function (c) { return c[1] === "/api/tun/set" && c[2].enabled === true; }), true);
+  assert.equal(coreRefreshed, 1);
+  assert.match(root.textContent, /TUN 全协议接管/);
 });

@@ -213,7 +213,7 @@ test("settings copy follows platform and treats a missing platform as Windows", 
     placeholder: "留空则自动检测 Cursor.exe",
     anti: "留空则自动检测 Antigravity.exe",
     env: "写入 Windows 用户环境变量",
-    title: "写入 Windows 用户环境变量让新打开的终端默认走 AI 专属通道",
+    title: "写入 Windows 用户环境变量让新打开的终端默认走专属通道",
     imported: "导入 mihomo.exe / .zip"
   });
   const mac = texts({ os: "darwin" });

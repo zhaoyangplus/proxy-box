@@ -158,7 +158,7 @@
       ? rows.map(function (row) { return rowHTML(row, channel, state.open); }).join("")
       : '<div class="row"><span class="caption">' + (state.onlyIssues ? "没有异常项，所有检测都通过了。" : "没有检测项。") + "</span></div>";
     var notice = channel === "daily"
-      ? '<div class="notice" data-ch="daily">' + u.ic("info") + "<span>日常通道仅用于浏览等普通流量，AI 服务失败属正常现象；AI 工具始终走 AI 专属通道。</span></div>"
+      ? '<div class="notice" data-ch="daily">' + u.ic("info") + "<span>日常代理用于浏览器与常规流量；指定为「专属」的应用与内置 AI 域名走专属通道。</span></div>"
       : "";
     return '<div class="diag" data-ch="' + channel + '">' +
       '<section class="card diag-sum">' +
@@ -166,7 +166,7 @@
           '<circle class="trk" cx="30" cy="30" r="24"></circle>' +
           '<circle class="val" cx="30" cy="30" r="24" stroke-dasharray="' + totals.circumference.toFixed(1) + '" stroke-dashoffset="' + totals.dashOffset.toFixed(1) + '"></circle>' +
         "</svg><b>" + u.esc(totals.label) + "</b></div>" +
-        '<div class="diag-info"><div class="card-t">' + (channel === "ai" ? "AI 专属通道" : "日常代理通道") +
+        '<div class="diag-info"><div class="card-t">' + (channel === "ai" ? "专属通道" : "日常代理通道") +
           (host ? ' · <span class="mono">' + u.esc(host) + "</span>" : "") + "</div>" +
           '<div class="caption">' + u.esc(caption) + "</div><div>" + pill + "</div></div>" +
         '<label class="only-issues" data-act="only">只看异常' +
@@ -254,7 +254,7 @@
   function actionsHTML(channel) {
     var u = util();
     return u.segHTML("dgCh", [
-      { v: "ai", html: '<span class="ch-dot ai"></span>AI 专属' },
+      { v: "ai", html: '<span class="ch-dot ai"></span>专属通道' },
       { v: "daily", html: '<span class="ch-dot daily"></span>日常代理' }
     ], channel === "daily" ? "daily" : "ai", "sm tinted") +
       '<button type="button" class="btn sm prominent" id="dgRun">' + u.ic("refresh") + "重新诊断</button>";

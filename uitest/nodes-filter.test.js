@@ -645,3 +645,58 @@ test("speed status applies each result once and ignores a stale frame", function
   assert.equal(late.changed, false);
   assert.equal(late.polling, false);
 });
+
+test("dedicated-channel notice counts apps and escapes names", function () {
+  assert.equal(F.routeNoticeHTML([], "daily"), "");
+  const none = F.routeNoticeHTML([
+    { name: "Discord", enabled: true, policy: "proxy" },
+    { name: "Off", enabled: false, policy: "dedicated" }
+  ], "ai");
+  assert.match(none, /当前仅内置 AI 域名走专属通道/);
+  assert.match(none, /去配置/);
+  assert.match(none, /class="notice"/);
+  assert.equal(none.includes("backdrop-filter"), false);
+  assert.match(none, /data-go="tools"/);
+
+  const two = F.routeNoticeHTML([
+    { name: "Cursor", enabled: true, policy: "dedicated" },
+    { name: "Antigravity", enabled: true, policy: "dedicated" }
+  ], "ai");
+  assert.match(two, /专属通道当前作用于：Cursor、Antigravity 及内置 AI 域名/);
+  assert.equal(two.includes("等 2 个"), false);
+  assert.match(two, /管理应用/);
+
+  const hostile = "<img src=x onerror=alert(1)>";
+  const many = F.routeNoticeHTML([
+    { name: "Cursor", enabled: true, policy: "dedicated" },
+    { name: "Antigravity", enabled: true, policy: "dedicated" },
+    { name: hostile, enabled: true, policy: "dedicated" },
+    { name: "Windsurf", enabled: true, policy: "dedicated" }
+  ], "ai");
+  assert.match(many, /等 4 个应用/);
+  assert.equal(many.includes("Windsurf"), false);
+  assert.equal(many.includes("<img"), false);
+  assert.match(many, /&lt;img src=x onerror=alert\(1\)&gt;/);
+});
+
+test("AI-Auto shows a friendly label while the submitted name stays original", function () {
+  const node = {
+    name: "⚡ AI-Auto",
+    type: "urltest",
+    typeLabel: "URLTest",
+    isAuto: true,
+    resolvedTo: "SG-01 <x>"
+  };
+  assert.equal(F.displayNodeName(node.name), "自动优选");
+  assert.equal(node.name, "⚡ AI-Auto");
+  [F.nodeCardHTML(node), F.nodeRowHTML(node)].forEach(function (html) {
+    assert.match(html, /data-id="⚡ AI-Auto"/);
+    assert.match(html, /自动优选/);
+    assert.match(html, /URLTest/);
+    assert.match(html, /SG-01 &lt;x&gt;/);
+    assert.equal(html.includes("<x>"), false);
+    assert.equal(html.includes("backdrop-filter"), false);
+    assert.equal((html.match(/⚡ AI-Auto/g) || []).length, 1);
+  });
+  assert.equal(F.displayNodeName("⚡ AUTO"), "⚡ AUTO");
+});

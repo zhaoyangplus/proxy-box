@@ -67,7 +67,7 @@
           if (row.status !== "ok") openMap[asked + ":" + row.id] = true;
         });
         if (fromUser && asked === channel) {
-          var name = asked === "ai" ? "AI 专属通道" : "日常代理通道";
+          var name = asked === "ai" ? "专属通道" : "日常代理通道";
           var issues = report.totals.issues;
           PB.toast(
             issues ? name + "诊断完成，" + issues + " 项异常" : name + "诊断完成，全部 " + report.totals.total + " 项正常",

@@ -37,6 +37,15 @@
     return value || "rule";
   }
 
+  function appsInput() {
+    var snap = PB.state.snapshot && PB.state.snapshot.appConfig;
+    var live = PB.state && PB.state.appRoutes;
+    if (!Array.isArray(live)) return snap;
+    var cfg = Object.assign({}, snap || {});
+    cfg.appRoutes = live;
+    return cfg;
+  }
+
   function build() {
     var status = core();
     var running = !!status.running;
@@ -71,7 +80,7 @@
       bypassSwitch: PB.sw(!!(status.settings && status.settings.bypassCN), 'id="ovBypass" aria-label="绕过中国大陆"', bypassBusy),
       geo: O.geoStatus(status, event),
       subs: subs,
-      apps: O.appsSummary(PB.state.snapshot && PB.state.snapshot.appConfig),
+      apps: O.appsSummary(appsInput(), PB.state && PB.state.tun),
       platform: PB.state && PB.state.platform
     };
   }
@@ -409,6 +418,15 @@
     });
   }
 
+  function loadAppRoutes() {
+    if (typeof PB.api !== "function") return;
+    PB.api("GET", "/api/apps/discover").then(function (res) {
+      if (!PB.state) return;
+      PB.state.appRoutes = (res && res.apps) || [];
+      paint();
+    }).catch(function () {});
+  }
+
   var queueOverview = globalThis.PBUtil && PBUtil.coalesce
     ? PBUtil.coalesce(function () { loadNodes(); loadSubs(); })
     : function () { loadNodes(); loadSubs(); };
@@ -430,6 +448,7 @@
       paint();
       loadNodes();
       loadSubs();
+      loadAppRoutes();
       if (typeof PB.refreshSnapshot === "function") {
         PB.refreshSnapshot().then(function () { paint(); }).catch(function () {});
       }

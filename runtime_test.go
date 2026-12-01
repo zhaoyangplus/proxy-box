@@ -29,9 +29,13 @@ type fakeCore struct {
 	seen        []core.ConfigParams
 	onReload    func()
 	onExit      func()
+	startErr    error
 }
 
 func (f *fakeCore) Start(_ context.Context, _ string, params core.ConfigParams, _ []core.ProviderSpec) (core.Status, error) {
+	if f.startErr != nil {
+		return core.Status{}, f.startErr
+	}
 	f.started = params
 	f.running = true
 	if f.mode == "" {

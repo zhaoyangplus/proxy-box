@@ -18,6 +18,7 @@ import (
 	"proxy-box/internal/diagnostics"
 	"proxy-box/internal/speedtest"
 	"proxy-box/internal/sysproxy"
+	"proxy-box/internal/tunservice"
 )
 
 type coreController interface {
@@ -70,6 +71,9 @@ type appRuntime struct {
 	preflightGeo func(context.Context, string, string, string) error
 	flight       *subFlight
 	trayState    trayStateCache
+	tunReady     func() bool
+	installTun   func() error
+	uninstallTun func() error
 }
 
 func newAppRuntime(hub *sseHub) *appRuntime {
@@ -90,7 +94,38 @@ func newAppRuntime(hub *sseHub) *appRuntime {
 		flight:       newSubFlight(),
 	}
 	mgr.SetExitHook(a.handleCoreExit)
+	wireTun(a, mgr)
 	return a
+}
+
+func wireTun(a *appRuntime, mgr *core.Manager) {
+	mgr.SetTunController(coreDirTun{dir: a.coreDir})
+	a.tunReady = func() bool { return tunservice.Ready(a.coreDir) }
+	a.installTun = func() error { return tunservice.Install(a.coreDir) }
+	a.uninstallTun = func() error { return tunservice.Uninstall(a.coreDir) }
+}
+
+type coreDirTun struct {
+	dir string
+}
+
+func (c coreDirTun) Start(ctx context.Context, binaryPath, coreDir string, ownerPID int) error {
+	client, err := tunservice.Open(c.dir)
+	if err != nil {
+		return core.ErrTunServiceNotReady
+	}
+	if err := client.Start(ctx, binaryPath, coreDir, ownerPID); err != nil {
+		return core.ErrTunServiceNotReady
+	}
+	return nil
+}
+
+func (c coreDirTun) Stop(ctx context.Context) error {
+	client, err := tunservice.Open(c.dir)
+	if err != nil {
+		return core.ErrTunServiceNotReady
+	}
+	return client.Stop(ctx)
 }
 
 // handleCoreExit runs after mihomo exits by itself. A deliberate Stop does not call it.
@@ -431,7 +466,24 @@ func (a *appRuntime) coreParams(settings configstore.CoreSettings) core.ConfigPa
 		BypassCN:        settings.BypassCN,
 		GeoReady:        core.GeoFilesReady(dir),
 		EnabledAIApps:   cfg.EnabledAppIDs(),
+		TunEnabled:      settings.TunEnabled,
+		TunStack:        settings.TunStack,
+		AppRoutes:       coreAppRoutes(cfg.AppRoutes),
 	}
+}
+
+func coreAppRoutes(in []configstore.AppRouteRule) []core.AppRoute {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]core.AppRoute, 0, len(in))
+	for _, rule := range in {
+		out = append(out, core.AppRoute{
+			ID: rule.ID, Name: rule.Name, ExeName: rule.ExeName, AppRoot: rule.AppRoot,
+			MatchMode: rule.MatchMode, Policy: rule.Policy, Enabled: rule.Enabled,
+		})
+	}
+	return out
 }
 
 func providerNodeCounts(ctx context.Context, port int, secret string) (map[string]int, error) {

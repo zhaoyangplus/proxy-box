@@ -533,20 +533,44 @@ input[type=number]::-webkit-inner-spin-button { opacity: .5; }
 .sub-acts { display: flex; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--sep); }
 .sub-acts .push { margin-left: auto; }
 
-/* ---------- AI 工具 ---------- */
-.tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.tool { display: flex; flex-direction: column; }
-.tool-top { display: flex; align-items: center; gap: 12px; }
-.app-ic { width: 44px; height: 44px; border-radius: 12px; flex: none; display: grid; place-items: center; color: #fff; font-size: 19px; font-weight: 700; box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 4px 10px rgba(0,0,0,.14); transition: filter .3s, opacity .3s; }
-.tool.off .app-ic { filter: grayscale(.7); opacity: .65; }
-.tool-name { display: flex; align-items: center; gap: 8px; }
+/* ---------- 应用分流 ---------- */
+.routes-page { display: flex; flex-direction: column; gap: 14px; }
+.tun-hero { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; border-radius: 22px; padding: 16px 18px; transition: background .25s, border-color .25s; }
+.tun-hero.on { background: radial-gradient(460px 220px at 0% 0%, var(--green-wash), transparent 70%), radial-gradient(460px 220px at 100% 0%, var(--indigo-wash), transparent 70%), var(--surface); }
+.tun-orb { width: 46px; height: 46px; border-radius: 14px; flex: none; display: grid; place-items: center; background: var(--fill); color: var(--label-3); transition: background .3s, color .3s, box-shadow .3s; }
+.tun-hero.on .tun-orb { color: #fff; background: radial-gradient(circle at 30% 25%, #74e8a0, #1f9d55 72%); box-shadow: 0 8px 20px -4px rgba(34, 166, 89, .46), inset 0 1px 0 rgba(255, 255, 255, .45); }
+.tun-info { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 4px; }
+.tun-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tun-desc { line-height: 1.45; }
+.tun-acts { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; }
+.route-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.route-bar .search { max-width: 320px; }
+.route-list { border-radius: 18px; }
+.route-row { gap: 12px; min-height: 58px; padding: 10px 14px 10px 16px; transition: background .15s; }
+.route-row:hover { background: var(--fill-2); }
+.route-row.is-cfg { background: linear-gradient(90deg, var(--tint-wash), transparent 45%); }
+.route-row.is-cfg:hover { background: linear-gradient(90deg, var(--tint-wash), var(--fill-2) 55%); }
+.route-row.has-ic + .route-row.has-ic::before { left: 64px; }
+.app-av { width: 36px; height: 36px; border-radius: 11px; flex: none; display: grid; place-items: center; font-size: 12.5px; font-weight: 700; letter-spacing: .01em;
+  color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+:root[data-theme="dark"] .app-av { color: color-mix(in srgb, var(--c) 62%, white); background: color-mix(in srgb, var(--c) 24%, transparent); }
+.route-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.route-name .row-title { font-weight: 600; }
+.route-ctrl { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+.route-seg .seg-btn { padding: 0 10px; }
+.route-seg .seg-btn[data-v="dedicated"] { --btn-tint: var(--indigo-text); }
+.route-seg .seg-btn[data-v="proxy"] { --btn-tint: var(--green-text); }
+.route-seg .seg-btn[data-v="direct"] { --btn-tint: var(--orange-text); }
+.route-del { background: transparent; opacity: .6; }
+.route-row:hover .route-del { opacity: 1; }
+.route-del:hover:not(:disabled) { background: var(--red-soft); color: var(--red-text); }
+.route-del.ghost { visibility: hidden; pointer-events: none; }
 .run-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); display: inline-block; margin-right: 4px; vertical-align: 1px; }
 .run-dot.off { background: var(--label-3); }
-.tool-state { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 12px 0 10px; min-height: 22px; }
-.path { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; border-radius: 10px; background: var(--fill-2); color: var(--label-2); }
-.path .mono { font-size: 11.5px; flex: 1; }
-.path .ibtn { background: transparent; width: 24px; height: 24px; }
-.tool-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 12px; }
+@media (max-width: 760px) {
+  .route-row { flex-wrap: wrap; align-items: flex-start; }
+  .route-ctrl { width: 100%; justify-content: flex-end; padding-left: 48px; }
+}
 
 /* ---------- 诊断 ---------- */
 .diag { display: flex; flex-direction: column; gap: 14px; }

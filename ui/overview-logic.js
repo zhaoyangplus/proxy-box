@@ -8,8 +8,8 @@
 
   var GROUP = { daily: "PROXY", ai: "🤖 AI-IDE" };
   var MODE_TEXT = {
-    rule: "国内网站直连；AI 服务域名自动走 AI 专属通道；其余流量走日常代理节点。",
-    global: "除局域网外的全部流量都经由日常代理节点；AI 工具仍固定走 AI 专属通道。",
+    rule: "国内网站直连；已指定的专属应用与 AI 域名走专属通道；其余流量走日常代理。",
+    global: "除局域网外的常规流量走日常代理；已指定的专属应用仍固定走专属通道。",
     direct: "所有流量直连，不经过任何代理节点。适合临时排查网络问题。"
   };
   var MODE_LABEL = { rule: "规则分流", global: "全局代理", direct: "全部直连" };
@@ -103,7 +103,7 @@
   }
 
   function channelTile(group, list, running, port) {
-    var title = group === "ai" ? "AI 专属通道" : "日常代理";
+    var title = group === "ai" ? "专属通道" : "日常代理";
     var base = {
       group: group === "ai" ? "ai" : "daily",
       title: title,
@@ -135,7 +135,7 @@
     else if (selected && selected.resolvedTo && selected.resolvedTo !== selected.name) via = selected.resolvedTo;
     var metric = via && resolved ? resolved : (selected || resolved);
     if (!metric && via) metric = findNode(list, via);
-    base.name = (selected && selected.name) || selectedName || resolvedName || "未选择节点";
+    base.name = displayNodeName((selected && selected.name) || selectedName || resolvedName || "未选择节点");
     base.via = via;
     base.delay = delayOf(metric);
     base.speedLabel = speedOf(metric);
@@ -201,7 +201,7 @@
     }
     var primary = downloading ? "cancel" : running ? "stop" : "start";
     var title = downloading ? "正在启动" : running ? "运行中" : error ? "启动失败" : "已停止";
-    var caption = "启动后日常代理与 AI 专属通道同时可用";
+    var caption = "启动后日常代理与专属通道同时可用";
     if (running) caption = "双通道监听中";
     else if (downloading) caption = message || "正在下载内核";
     else if (error) caption = "可以重试启动，或手动导入 mihomo.exe / .zip";
@@ -300,11 +300,37 @@
     return text;
   }
 
-  function appsSummary(config) {
+  function displayNodeName(name) {
+    var text = name == null ? "" : String(name);
+    if (text === "⚡ AI-Auto") return "自动优选";
+    return text;
+  }
+
+  var EMPTY_APPS = "未配置自定义应用 · 点击按应用分流";
+
+  function appsSummary(config, tun) {
+    void tun;
+    if (config && Array.isArray(config.appRoutes)) {
+      var rules = 0;
+      var dedicated = 0;
+      for (var i = 0; i < config.appRoutes.length; i++) {
+        var rule = config.appRoutes[i];
+        if (!rule || !rule.enabled) continue;
+        var policy = rule.policy || "";
+        if (!policy || policy === "default") continue;
+        rules += 1;
+        if (policy === "dedicated") dedicated += 1;
+      }
+      if (!rules) return { on: 0, total: 0, dedicated: 0, text: EMPTY_APPS };
+      var text = "已配置 " + rules + " 个应用分流";
+      if (dedicated > 0) text += "（含 " + dedicated + " 个专属）";
+      return { on: rules, total: rules, dedicated: dedicated, text: text };
+    }
     var apps = (config && config.managedApps) || {};
     var on = 0;
-    for (var i = 0; i < APP_IDS.length; i++) if (apps[APP_IDS[i]]) on += 1;
-    return { on: on, total: APP_IDS.length, text: on + " / " + APP_IDS.length + " 个应用走 AI 专属通道" };
+    for (var n = 0; n < APP_IDS.length; n++) if (apps[APP_IDS[n]]) on += 1;
+    if (!on) return { on: 0, total: APP_IDS.length, dedicated: 0, text: EMPTY_APPS };
+    return { on: on, total: APP_IDS.length, dedicated: 0, text: on + " / " + APP_IDS.length + " 个应用走专属通道" };
   }
 
   function buttonLabel(primary, busy) {
@@ -400,8 +426,8 @@
       (model.bypassSwitch || "") + "</div></section></div>" +
       '<section class="list"><div class="row link has-ic" data-go="subs" tabindex="0" role="button"><span class="row-ic" style="--c:#5b5bd6">' + ic("layers") + "</span>" +
       '<div class="row-main"><div class="row-title">订阅</div><div class="row-sub">' + subsLine + "</div></div>" + ic("chev-right") + "</div>" +
-      '<div class="row link has-ic" data-go="tools" tabindex="0" role="button"><span class="row-ic" style="--c:#af52de">' + ic("sparkle") + "</span>" +
-      '<div class="row-main"><div class="row-title">AI 工具托管</div><div class="row-sub">' + esc(apps.text) + "</div></div>" + ic("chev-right") + "</div>" +
+      '<div class="row link has-ic" data-go="tools" tabindex="0" role="button"><span class="row-ic" style="--c:#af52de">' + ic("route") + "</span>" +
+      '<div class="row-main"><div class="row-title">应用分流</div><div class="row-sub">' + esc(apps.text) + "</div></div>" + ic("chev-right") + "</div>" +
       '<div class="row link has-ic" data-go="diag" tabindex="0" role="button"><span class="row-ic" style="--c:#8e8e93">' + ic("pulse") + "</span>" +
       '<div class="row-main"><div class="row-title">连接诊断</div><div class="row-sub">' + esc(DIAG_TEXT) + "</div></div>" + ic("chev-right") + "</div></section></div>";
   }
@@ -423,6 +449,7 @@
     listSignature: listSignature,
     subsSignature: subsSignature,
     subsText: subsText,
+    displayNodeName: displayNodeName,
     appsSummary: appsSummary,
     cssPercent: cssPercent,
     pageHTML: pageHTML
