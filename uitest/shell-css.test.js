@@ -16,11 +16,16 @@ test("backdrop-filter stays on the five fixed layers", function () {
     });
   });
   assert.deepEqual(lines.map(function (line) { return line.replace(/^styles\.css:\d+:/, ""); }), [
-    "-webkit-backdrop-filter: blur(40px) saturate(190%);",
-    "backdrop-filter: blur(40px) saturate(190%);",
+    "-webkit-backdrop-filter: blur(24px) saturate(215%);",
+    "backdrop-filter: blur(24px) saturate(215%);",
   ]);
   const css = fs.readFileSync(path.join(ui, "styles.css"), "utf8");
-  assert.match(css, /\.side,\s*\.topbar,\s*\.pop,\s*\.sheet,\s*\.toast\s*\{[^}]*backdrop-filter: blur\(40px\) saturate\(190%\)/);
+  assert.match(css, /\.side,\s*\.topbar,\s*\.pop,\s*\.sheet,\s*\.toast\s*\{[^}]*backdrop-filter: blur\(24px\) saturate\(215%\)/);
+});
+
+test("glass specular rim stays inside a mask supports query and ignores clicks", function () {
+  const css = fs.readFileSync(path.join(__dirname, "..", "ui", "styles.css"), "utf8");
+  assert.match(css, /@supports\s*\(\([^)]*-webkit-mask-composite:\s*xor[^)]*\)\s*or\s*\([^)]*mask-composite:\s*exclude[^)]*\)\)\s*\{[\s\S]*\.glass::after\s*\{[^}]*pointer-events:\s*none/);
 });
 
 test("selected node card shadow stays inside the border box", function () {
