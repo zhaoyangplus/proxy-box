@@ -9,8 +9,18 @@ import (
 
 func TestAggregateWindowsClustersAndDropsSystem(t *testing.T) {
 	apps := Aggregate("windows", []RawProcess{
+		{Name: "[System Process]", Path: ""},
+		{Name: "System", Path: ""},
+		{Name: "Secure System", Path: ""},
+		{Name: "Registry", Path: ""},
+		{Name: "smss.exe", Path: ""},
+		{Name: "wininit.exe", Path: ""},
+		{Name: "services.exe", Path: ""},
+		{Name: "winlogon.exe", Path: ""},
 		{Name: "svchost.exe", Path: `C:\Windows\System32\svchost.exe`},
 		{Name: "explorer.exe", Path: `C:\Windows\explorer.exe`},
+		{Name: "RuntimeBroker.exe", Path: `C:\Windows\System32\RuntimeBroker.exe`},
+		{Name: "msedgewebview2.exe", Path: `C:\Program Files (x86)\Microsoft\EdgeWebView\Application\msedgewebview2.exe`},
 		{Name: "ProxyBox.exe", Path: `C:\ProxyBox\ProxyBox.exe`},
 		{Name: "mihomo.exe", Path: `C:\ProxyBox\core\mihomo.exe`},
 		{Name: "Windsurf.exe", Path: `C:\Program Files\Windsurf\app-1.90.0\Windsurf.exe`},
@@ -20,6 +30,9 @@ func TestAggregateWindowsClustersAndDropsSystem(t *testing.T) {
 	})
 	if len(apps) != 3 {
 		t.Fatalf("apps %+v", apps)
+	}
+	if apps[0].Name != "Cursor" || apps[1].Name != "Discord" || apps[2].Name != "Windsurf" {
+		t.Fatalf("expected alphabetical sort, got %+v", apps)
 	}
 	wind := findApp(apps, "Windsurf.exe")
 	if wind.ProcessCount != 2 || wind.MatchMode != "dir" || !strings.EqualFold(wind.AppRoot, `C:\Program Files\Windsurf`) {

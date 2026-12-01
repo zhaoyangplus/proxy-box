@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"runtime"
+	"sort"
 	"strings"
 
 	"proxy-box/internal/appdiscover"
@@ -51,6 +52,17 @@ func (a *appRuntime) handleAppsDiscover(rw http.ResponseWriter, r *http.Request)
 		}
 		views = append(views, view)
 	}
+	sort.SliceStable(views, func(i, j int) bool {
+		ci := views[i].Enabled && views[i].Policy != "" && views[i].Policy != "default"
+		cj := views[j].Enabled && views[j].Policy != "" && views[j].Policy != "default"
+		if ci != cj {
+			return ci
+		}
+		if views[i].Running != views[j].Running {
+			return views[i].Running
+		}
+		return strings.ToLower(views[i].Name) < strings.ToLower(views[j].Name)
+	})
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true, "apps": views})
 }
 

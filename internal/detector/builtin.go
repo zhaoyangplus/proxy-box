@@ -80,12 +80,37 @@ func assembleBuiltin(procs map[string]*procDetail, paths []string, settings conf
 	}
 
 	inst, running := ourMihomo(procs, paths)
+	var preLive *mihomo.LiveNodeStatus
+	if !running && hasOpaqueMihomoProcess(procs) {
+		// When mihomo is launched by a privileged TUN service (SYSTEM/root), an unprivileged
+		// caller may not be able to read its executable path (inst.Path == "").
+		// Confirm via an authenticated controller API call using our own secret and port.
+		probeCtrl := controller
+		probeSecret := secret
+		if doc.ExternalController != "" {
+			probeCtrl = portFromController(doc.ExternalController, probeCtrl)
+		}
+		if doc.Secret != "" {
+			probeSecret = doc.Secret
+		}
+		probeInfo := info
+		probeInfo.ExternalController = fmt.Sprintf("127.0.0.1:%d", probeCtrl)
+		probeInfo.Secret = probeSecret
+		live := controllerClient(probeInfo).GetLiveStatus()
+		if live.Connected {
+			running = true
+			preLive = &live
+		}
+	}
 	info.Running = running
 	info.CoreRunning = running
 	if running {
 		info.ActiveProfileName = "内置订阅配置"
 		info.Installed = true
-		info.ExePath = inst.Path
+		if inst.Path != "" {
+			info.ExePath = inst.Path
+		}
+		info.TunEnabled = settings.TunEnabled
 		if doc.MixedPort > 0 {
 			mixed = doc.MixedPort
 		}
@@ -119,8 +144,12 @@ func assembleBuiltin(procs map[string]*procDetail, paths []string, settings conf
 		} else {
 			info.PortReachable, info.HTTPVerified = probe(info.ProxyHost, mixed)
 		}
-		mc := controllerClient(info)
-		live := mc.GetLiveStatus()
+		var live mihomo.LiveNodeStatus
+		if preLive != nil {
+			live = *preLive
+		} else {
+			live = controllerClient(info).GetLiveStatus()
+		}
 		info.ControllerReachable = live.Connected
 		info.IsolatedGroup = live.IsolatedGroup
 		info.ActiveGroup = live.GroupName
@@ -148,6 +177,22 @@ func ourMihomo(procs map[string]*procDetail, paths []string) (procInstance, bool
 		}
 	}
 	return procInstance{}, false
+}
+
+func hasOpaqueMihomoProcess(procs map[string]*procDetail) bool {
+	if procs == nil {
+		return false
+	}
+	d := procs[mihomoProcessKey()]
+	if d == nil {
+		return false
+	}
+	for _, inst := range d.Instances {
+		if strings.TrimSpace(inst.Path) == "" {
+			return true
+		}
+	}
+	return false
 }
 
 func pathIsBuiltin(path string, paths []string) bool {

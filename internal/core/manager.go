@@ -288,7 +288,7 @@ func (m *Manager) Stop() error {
 // Reload rewrites config.yaml with the running ports and PUTs that absolute path.
 func (m *Manager) Reload(ctx context.Context, params ConfigParams, providers []ProviderSpec) error {
 	m.mu.Lock()
-	if m.phase != phaseRunning || m.run == nil {
+	if m.phase != phaseRunning || (m.run == nil && !m.viaTun) {
 		m.mu.Unlock()
 		return ErrNotRunning
 	}
@@ -332,7 +332,7 @@ func (m *Manager) SwitchMode(ctx context.Context, mode string) error {
 		return err
 	}
 	m.mu.Lock()
-	if m.phase != phaseRunning || m.run == nil {
+	if m.phase != phaseRunning || (m.run == nil && !m.viaTun) {
 		m.mu.Unlock()
 		return ErrNotRunning
 	}

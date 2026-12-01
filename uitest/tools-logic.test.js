@@ -68,7 +68,7 @@ test("tool cards escape hostile fields and keep brand chrome", function () {
     },
     { id: "codex", enabledByUser: true, terminalEnvConfigured: true, settingsPath: "C:\\codex\\config.toml" },
     { id: "claude_code", enabledByUser: false, name: "Claude Code", settingsPath: "" }
-  ], { port: HOSTILE });
+  ], { port: HOSTILE, legacyOnly: true });
   assertInert(html);
   assert.equal(html.split('data-tid="').length - 1, 4);
   assert.match(html, /style="background:linear-gradient\(145deg,#3a3a3c,#0b0b0d\)"/);
@@ -83,7 +83,7 @@ test("tool cards escape hostile fields and keep brand chrome", function () {
   assert.match(html, /未开启托管（保持应用默认设置）/);
   assert.match(html, /run-dot"/);
   assert.match(html, /class="card tool off"/);
-  const off = T.pageHTML([{ id: "cursor", enabledByUser: false, statusText: HOSTILE, name: "Cursor" }], { port: 27892 });
+  const off = T.pageHTML([{ id: "cursor", enabledByUser: false, statusText: HOSTILE, name: "Cursor" }], { port: 27892, legacyOnly: true });
   assert.equal(off.indexOf("AI 通道"), -1);
   assert.match(off, /未开启托管（保持应用默认设置）/);
   assert.equal(off.indexOf(HOSTILE), -1);

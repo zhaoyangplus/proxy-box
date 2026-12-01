@@ -2,6 +2,9 @@ package core
 
 import (
 	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -101,14 +104,96 @@ func TestManagerTunServiceRequired(t *testing.T) {
 type recordingTun struct {
 	starts int
 	stops  int
+	err    error
 }
 
 func (r *recordingTun) Start(context.Context, string, string, int) error {
 	r.starts++
+	if r.err != nil {
+		return r.err
+	}
 	return ErrTunServiceNotReady
 }
 
 func (r *recordingTun) Stop(context.Context) error {
 	r.stops++
 	return nil
+}
+
+type okTun struct {
+	starts int
+	stops  int
+}
+
+func (t *okTun) Start(context.Context, string, string, int) error {
+	t.starts++
+	return nil
+}
+
+func (t *okTun) Stop(context.Context) error {
+	t.stops++
+	return nil
+}
+
+func TestManagerTunReloadAndSwitchMode(t *testing.T) {
+	var putHits, patchHits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret-tun" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/version":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"version":"v1.19.34"}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/configs":
+			putHits++
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPatch && r.URL.Path == "/configs":
+			patchHits++
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	ctrlPort := srv.Listener.Addr().(*net.TCPAddr).Port
+	dir := t.TempDir()
+	bin := writeHeaderBinary(t, dir)
+	m := NewManager(dir)
+	fake := &okTun{}
+	m.SetTunController(fake)
+
+	// Start via TUN controller (m.run == nil, m.viaTun == true).
+	// Note: Start uses AllocatePorts, so inject running TUN state directly via Start with controller port
+	// or test after setting ports to the fake server's port.
+	m.mu.Lock()
+	m.phase = phaseRunning
+	m.viaTun = true
+	m.ports = Ports{Mixed: 27890, Controller: ctrlPort, AIDedicated: 27892, SpeedTest: 27893}
+	m.params = ConfigParams{Secret: "secret-tun", Mode: ModeRule, TunEnabled: true, MixedPort: 27890, ControllerPort: ctrlPort, AIDedicatedPort: 27892, SpeedTestPort: 27893}
+	m.configPath = dir + "/config.yaml"
+	m.binaryPath = bin
+	m.version = "v1.19.34"
+	m.mu.Unlock()
+
+	if err := m.Reload(t.Context(), ConfigParams{Secret: "secret-tun", Mode: ModeRule, TunEnabled: true}, nil); err != nil {
+		t.Fatalf("Reload in TUN mode failed: %v", err)
+	}
+	if putHits != 1 {
+		t.Fatalf("expected 1 PUT /configs, got %d", putHits)
+	}
+	if err := m.SwitchMode(t.Context(), ModeGlobal); err != nil {
+		t.Fatalf("SwitchMode in TUN mode failed: %v", err)
+	}
+	if patchHits != 1 {
+		t.Fatalf("expected 1 PATCH /configs, got %d", patchHits)
+	}
+	if st := m.Status(); !st.Running || st.Mode != ModeGlobal {
+		t.Fatalf("status after SwitchMode: %+v", st)
+	}
+	if err := m.Stop(); err != nil || fake.stops != 1 {
+		t.Fatalf("Stop in TUN mode: err=%v stops=%d", err, fake.stops)
+	}
 }

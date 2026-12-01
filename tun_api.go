@@ -79,8 +79,18 @@ func (a *appRuntime) handleTunInstall(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (a *appRuntime) handleTunUninstall(rw http.ResponseWriter, r *http.Request) {
+	old, _ := configstore.LoadCoreSettings()
+	wasRunning := a != nil && a.core != nil && a.core.Status().Running
+	if wasRunning && old.TunEnabled {
+		_ = a.core.Stop()
+	}
 	if a != nil && a.uninstallTun != nil {
 		if err := a.uninstallTun(); err != nil {
+			if wasRunning && old.TunEnabled {
+				startCtx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+				_, _, _ = a.StartEnabled(startCtx)
+				cancel()
+			}
 			writeUserErr(rw, err)
 			return
 		}
@@ -89,7 +99,29 @@ func (a *appRuntime) handleTunUninstall(rw http.ResponseWriter, r *http.Request)
 		s.TunEnabled = false
 		return nil
 	})
+	if wasRunning && old.TunEnabled {
+		startCtx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+		_, _, _ = a.StartEnabled(startCtx)
+		cancel()
+		a.notifyTunSync("已切换为免 TUN 精准模式")
+	}
 	writeJSON(rw, http.StatusOK, a.tunStatus())
+}
+
+func (a *appRuntime) notifyTunSync(reason string) {
+	if a == nil {
+		return
+	}
+	a.invalidateTrayState()
+	if a.hub != nil {
+		snap := a.snapshot()
+		a.hub.broadcast(sseEvent{
+			Type:       "sync",
+			Reason:     reason,
+			ShouldDiag: true,
+			Snapshot:   &snap,
+		})
+	}
 }
 
 func (a *appRuntime) handleTunSet(rw http.ResponseWriter, r *http.Request) {
@@ -146,5 +178,10 @@ func (a *appRuntime) applyTun(ctx context.Context, enabled bool, stack string) e
 		}
 		return err
 	}
+	reason := "已切换为免 TUN 精准模式"
+	if enabled {
+		reason = "TUN 全协议接管已开启"
+	}
+	a.notifyTunSync(reason)
 	return nil
 }

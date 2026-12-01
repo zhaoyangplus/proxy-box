@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 
 	"proxy-box/internal/clashscript"
@@ -87,6 +88,14 @@ func Aggregate(goos string, procs []RawProcess) []DiscoveredApp {
 	for _, key := range order {
 		out = append(out, groups[key].app)
 	}
+	sort.Slice(out, func(i, j int) bool {
+		ni := strings.ToLower(out[i].Name)
+		nj := strings.ToLower(out[j].Name)
+		if ni != nj {
+			return ni < nj
+		}
+		return out[i].ID < out[j].ID
+	})
 	return out
 }
 
@@ -147,8 +156,11 @@ func Merge(running []DiscoveredApp, saved []configstore.AppRouteRule) []Discover
 }
 
 func dropped(goos, name, path string) bool {
-	base := strings.ToLower(name)
-	lowPath := strings.ToLower(filepath.ToSlash(path))
+	base := strings.ToLower(strings.TrimSpace(name))
+	lowPath := strings.ToLower(filepath.ToSlash(strings.TrimSpace(path)))
+	if base == "" || strings.HasPrefix(base, "[") {
+		return true
+	}
 	if strings.HasPrefix(base, "proxybox") || base == "mihomo" || base == "mihomo.exe" || base == "proxy-box" {
 		return true
 	}
@@ -159,12 +171,23 @@ func dropped(goos, name, path string) bool {
 	case "windows":
 		return windowsDropped(base, lowPath)
 	case "darwin":
-		return strings.HasPrefix(lowPath, "/system/") || strings.HasPrefix(lowPath, "/usr/libexec/") || strings.HasPrefix(lowPath, "/sbin/")
-	default:
-		if strings.HasPrefix(base, "[") {
+		if lowPath == "" {
 			return true
 		}
-		if strings.HasPrefix(lowPath, "/usr/lib/") || strings.Contains(base, "systemd") || base == "dbus" || base == "dbus-daemon" || base == "xorg" {
+		return strings.HasPrefix(lowPath, "/system/") ||
+			strings.HasPrefix(lowPath, "/usr/libexec/") ||
+			strings.HasPrefix(lowPath, "/sbin/") ||
+			strings.HasPrefix(lowPath, "/library/apple/")
+	default:
+		if lowPath == "" {
+			return true
+		}
+		if strings.HasPrefix(lowPath, "/usr/lib/") ||
+			strings.HasPrefix(lowPath, "/lib/") ||
+			strings.HasPrefix(lowPath, "/sbin/") ||
+			strings.HasPrefix(lowPath, "/usr/sbin/") ||
+			strings.Contains(base, "systemd") ||
+			base == "dbus" || base == "dbus-daemon" || base == "xorg" {
 			return true
 		}
 		return false
@@ -172,11 +195,31 @@ func dropped(goos, name, path string) bool {
 }
 
 func windowsDropped(base, lowPath string) bool {
-	switch base {
-	case "svchost.exe", "dwm.exe", "csrss.exe", "conhost.exe", "runtimebroker.exe", "searchhost.exe", "explorer.exe":
+	// Kernel and protected SYSTEM processes return an empty image path to normal users.
+	if lowPath == "" {
 		return true
 	}
-	for _, part := range []string{"/windows/system32/", "/windows/syswow64/", "/windows/winsxs/"} {
+	switch base {
+	case "system", "secure system", "registry", "memory compression",
+		"smss.exe", "csrss.exe", "wininit.exe", "services.exe", "winlogon.exe", "lsass.exe",
+		"fontdrvhost.exe", "svchost.exe", "dwm.exe", "conhost.exe", "openconsole.exe",
+		"sihost.exe", "taskhostw.exe", "ctfmon.exe", "audiodg.exe", "spoolsv.exe",
+		"dllhost.exe", "wmiprvse.exe", "runtimebroker.exe", "searchhost.exe", "searchapp.exe",
+		"searchindexer.exe", "explorer.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe",
+		"textinputhost.exe", "applicationframehost.exe", "backgroundtaskhost.exe",
+		"lockapp.exe", "widgets.exe", "widgetservice.exe", "phoneexperiencehost.exe",
+		"msedgewebview2.exe", "crashpad_handler.exe", "smartscreen.exe", "msmpeng.exe",
+		"securityhealthservice.exe", "securityhealthsystray.exe", "nissrv.exe",
+		"googleupdate.exe", "microsoftedgeupdate.exe", "officeclicktorun.exe":
+		return true
+	}
+	for _, part := range []string{
+		"/windows/",
+		"/programdata/microsoft/",
+		"/microsoft/edgewebview/",
+		"/windowsapps/microsoft.",
+		"/windowsapps/microsoftwindows.",
+	} {
 		if strings.Contains(lowPath, part) {
 			return true
 		}
