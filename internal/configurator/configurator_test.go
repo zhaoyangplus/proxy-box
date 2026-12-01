@@ -292,6 +292,55 @@ func TestRestoreIsByteIdenticalAndKeepsFirstBackup(t *testing.T) {
 	}
 }
 
+func TestRestoreAllContinuesAndKeepsSwitches(t *testing.T) {
+	cursor, _, _, codex := useTempHome(t)
+	writeFile(t, cursor, []byte("{\n  \"editor.fontSize\": 15\n}\n"))
+	codexBody := []byte("# user\nOPENAI_API_KEY=sk-test\n")
+	writeFile(t, codex, codexBody)
+	if _, err := ApplyTarget("cursor", "http://127.0.0.1:27892"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyTarget("codex", "http://127.0.0.1:27892"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := configstore.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ManagedApps = map[string]bool{"cursor": true, "codex": true}
+	cfg.SyncUserEnv = true
+	if err := configstore.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cursor, []byte("{"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestoreAll(); err == nil {
+		t.Fatal("expected a joined restore error")
+	}
+	got := readFile(t, codex)
+	if !bytes.Equal(got, codexBody) {
+		t.Fatalf("codex = %s", got)
+	}
+	loaded, err := configstore.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.SyncUserEnv || !loaded.IsAppEnabled("cursor") || !loaded.IsAppEnabled("codex") {
+		t.Fatalf("switches = %+v", loaded)
+	}
+	if _, err := RestoreAll(); err == nil {
+		t.Fatal("broken cursor file should still fail")
+	}
+	loaded, err = configstore.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.SyncUserEnv || !loaded.IsAppEnabled("cursor") || !loaded.IsAppEnabled("codex") {
+		t.Fatalf("second restore changed switches: %+v", loaded)
+	}
+}
+
 func TestRestoreNeverAppliedIsNoop(t *testing.T) {
 	_, _, _, codex := useTempHome(t)
 	original := []byte("# user\nOPENAI_API_KEY=sk-test\n")

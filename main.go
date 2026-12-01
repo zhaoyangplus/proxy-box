@@ -150,12 +150,17 @@ func main() {
 	}
 	defer lock.Release()
 	_ = sysproxy.RecoverIfStale(false)
+	if settings, err := configstore.LoadCoreSettings(); err == nil && !settings.Enabled {
+		_, _ = configurator.RestoreAll()
+	}
 
 	appUpdater := updater.New(appVersion)
 	hub := newSSEHub()
 	rt := newAppRuntime(hub)
 	sched := startSubScheduler(rt)
+	watchCtx, stopWatch := context.WithCancel(context.Background())
 	stopRuntime := func() {
+		stopWatch()
 		sched.Stop()
 		rt.Shutdown()
 	}
@@ -174,7 +179,7 @@ func main() {
 			return
 		}
 		go rt.bootCore()
-		go startLiveWatcher(hub, nil, rt)
+		go startLiveWatcher(watchCtx, hub, nil, rt)
 		if err := desktop.OpenBrowser(srvURL, stopRuntime); err != nil {
 			showMessageBox("Proxy Box 启动失败", err.Error(), 0x10)
 		}
@@ -279,7 +284,7 @@ func main() {
 	trayMgr.Start(appWindowTitle)
 	defer trayMgr.Cleanup()
 
-	go startLiveWatcher(hub, trayMgr, rt)
+	go startLiveWatcher(watchCtx, hub, trayMgr, rt)
 
 	app.Dispatch(func() {
 		if h, ok := app.(interface{ Handle() uintptr }); ok {
@@ -290,7 +295,13 @@ func main() {
 	_ = app.Run()
 }
 
-func startLiveWatcher(hub *sseHub, trayMgr *tray.Manager, rt *appRuntime) {
+func startLiveWatcher(ctx context.Context, hub *sseHub, trayMgr *tray.Manager, rt *appRuntime) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return
+	}
 	cfg, _ := configstore.LoadConfig()
 	prevStamp := detector.FastConfigStamp()
 	prevSnap := detector.DetectAll()
@@ -299,7 +310,16 @@ func startLiveWatcher(hub *sseHub, trayMgr *tray.Manager, rt *appRuntime) {
 	// Startup self-heal: upgrade v1 Script.js -> v2 (fixes HK01 regex, lazy:false & CursorBox.exe rule)
 	// and auto-optimize node if currently sitting on a restricted/dead node.
 	go func() {
-		time.Sleep(1200 * time.Millisecond)
+		timer := time.NewTimer(1200 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		if ctx.Err() != nil {
+			return
+		}
 		initSnap := detector.DetectAll()
 		changed := false
 		reason := ""
@@ -329,7 +349,15 @@ func startLiveWatcher(hub *sseHub, trayMgr *tray.Manager, rt *appRuntime) {
 	defer ticker.Stop()
 	tickCount := 0
 
-	for range ticker.C {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if ctx.Err() != nil {
+			return
+		}
 		tickCount++
 		cfg, _ = configstore.LoadConfig()
 		currStamp := detector.FastConfigStamp()
@@ -341,6 +369,9 @@ func startLiveWatcher(hub *sseHub, trayMgr *tray.Manager, rt *appRuntime) {
 		}
 
 		curr := detector.DetectAll()
+		if ctx.Err() != nil {
+			return
+		}
 		prevClient := prevSnap.ActiveClient
 		currClient := curr.ActiveClient
 
@@ -388,7 +419,13 @@ func startLiveWatcher(hub *sseHub, trayMgr *tray.Manager, rt *appRuntime) {
 		if needOptimize && time.Since(lastOptimizeAt) > 6*time.Second {
 			lastOptimizeAt = time.Now()
 			if profileChanged {
-				time.Sleep(900 * time.Millisecond)
+				pause := time.NewTimer(900 * time.Millisecond)
+				select {
+				case <-ctx.Done():
+					pause.Stop()
+					return
+				case <-pause.C:
+				}
 			}
 			if opt, err := detector.OptimizeClientNode(currClient); err == nil {
 				reasons = append(reasons, opt.Message)

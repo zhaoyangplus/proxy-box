@@ -131,6 +131,55 @@ func TestShutdownRestoresProxyBeforeStop(t *testing.T) {
 	}
 }
 
+func TestShutdownRestoresAppsBeforeStoppingCore(t *testing.T) {
+	var log []string
+	rt := &appRuntime{
+		restore: func() error {
+			log = append(log, "restore")
+			return nil
+		},
+		restoreApps: func() error {
+			log = append(log, "apps")
+			return errors.New("one app failed")
+		},
+		core: &fakeCore{log: &log},
+	}
+	rt.Shutdown()
+	if strings.Join(log, ",") != "restore,apps,stop" {
+		t.Fatalf("log = %v", log)
+	}
+}
+
+func TestCoreExitRestoresManagedApps(t *testing.T) {
+	useTempConfig(t)
+	var calls int
+	rt := &appRuntime{
+		restoreApps: func() error {
+			calls++
+			return errors.New("codex failed")
+		},
+	}
+	rt.handleCoreExit()
+	if calls != 1 {
+		t.Fatalf("restoreApps calls %d", calls)
+	}
+}
+
+func TestLiveWatcherReturnsImmediatelyWhenCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		startLiveWatcher(ctx, nil, nil, nil)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("canceled watcher kept running")
+	}
+}
+
 func TestShutdownCancelsGeoBeforeRestore(t *testing.T) {
 	rt, fc := newGeoRuntime(t)
 	entered := make(chan struct{})

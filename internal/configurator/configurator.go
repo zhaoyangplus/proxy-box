@@ -788,10 +788,12 @@ func RestoreAll() ([]string, error) {
 	fileMu.Lock()
 	defer fileMu.Unlock()
 	var summary []string
+	var errs []error
 	for _, id := range []string{"cursor", "claude_code", "antigravity", "codex"} {
 		msg, err := restoreTargetLocked(id)
 		if err != nil {
-			return summary, err
+			errs = append(errs, err)
+			continue
 		}
 		if msg != "" {
 			summary = append(summary, msg)
@@ -799,12 +801,14 @@ func RestoreAll() ([]string, error) {
 	}
 	st := configstore.LoadState()
 	if st.UserEnvManaged {
-		if err := restoreUserEnv(&st); err == nil {
+		if err := restoreUserEnv(&st); err != nil {
+			errs = append(errs, err)
+		} else {
 			summary = append(summary, userEnvRestoredSummary())
 			_ = configstore.SaveState(st)
 		}
 	}
-	return summary, nil
+	return summary, errors.Join(errs...)
 }
 
 func restoreIDETarget(targetID, path string, directKeys []string, st *configstore.StateManifest) error {

@@ -26,7 +26,7 @@ var (
 		Transport: &http.Transport{
 			Proxy: nil,
 			DialContext: (&net.Dialer{
-				Timeout:   250 * time.Millisecond,
+				Timeout:   2 * time.Second,
 				KeepAlive: -1,
 			}).DialContext,
 			DisableKeepAlives: true,

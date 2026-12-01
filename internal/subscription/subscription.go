@@ -4,10 +4,12 @@ package subscription
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -57,11 +59,7 @@ func Update(ctx context.Context, sub configstore.Subscription, proxyURLs []strin
 	if ua == "" {
 		ua = defaultUA
 	}
-	body, header, err := download(ctx, rawURL, ua, proxyURLs)
-	if err != nil {
-		return UpdateResult{}, err
-	}
-	out, n, err := normalize(body)
+	out, header, n, err := fetchAndNormalize(ctx, rawURL, ua, proxyURLs)
 	if err != nil {
 		return UpdateResult{}, err
 	}
@@ -87,24 +85,52 @@ func parseSubURL(raw string) (string, error) {
 	return u.String(), nil
 }
 
-func download(ctx context.Context, rawURL, ua string, proxyURLs []string) ([]byte, http.Header, error) {
-	var proxies []string
-	for _, proxy := range proxyURLs {
-		proxy = strings.TrimSpace(proxy)
-		if proxy != "" {
-			proxies = append(proxies, proxy)
+func fetchAndNormalize(ctx context.Context, rawURL, ua string, proxyURLs []string) ([]byte, http.Header, int, error) {
+	var directErr error
+	var proxyErr error
+	for _, proxy := range proxyCandidates(proxyURLs) {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, 0, err
 		}
-	}
-	for _, proxy := range proxies {
 		body, header, err := fetch(ctx, rawURL, ua, proxy)
 		if err == nil {
-			return body, header, nil
+			out, n, nerr := normalize(body)
+			if nerr == nil {
+				return out, header, n, nil
+			}
+			err = nerr
 		}
-		if !canTryNext(err) {
-			return nil, nil, err
+		if errors.Is(err, context.Canceled) {
+			return nil, nil, 0, err
 		}
+		var big *bodyTooLarge
+		if errors.As(err, &big) {
+			return nil, nil, 0, err
+		}
+		if proxy == "" {
+			directErr = err
+			break
+		}
+		proxyErr = err
 	}
-	return fetch(ctx, rawURL, ua, "")
+	return nil, nil, 0, chooseFetchErr(directErr, proxyErr)
+}
+
+func proxyCandidates(proxyURLs []string) []string {
+	seen := make(map[string]struct{}, len(proxyURLs))
+	out := make([]string, 0, len(proxyURLs)+1)
+	for _, proxy := range proxyURLs {
+		proxy = strings.TrimSpace(proxy)
+		if proxy == "" {
+			continue
+		}
+		if _, ok := seen[proxy]; ok {
+			continue
+		}
+		seen[proxy] = struct{}{}
+		out = append(out, proxy)
+	}
+	return append(out, "")
 }
 
 func fetch(ctx context.Context, rawURL, ua, proxy string) ([]byte, http.Header, error) {
@@ -116,10 +142,18 @@ func fetch(ctx context.Context, rawURL, ua, proxy string) ([]byte, http.Header, 
 		return nil, nil, err
 	}
 	req.Header.Set("User-Agent", ua)
+	req.Header.Set("Accept", "*/*")
 
 	transport := &http.Transport{
-		Proxy:             func(*http.Request) (*url.URL, error) { return nil, nil },
-		DisableKeepAlives: true,
+		Proxy: func(*http.Request) (*url.URL, error) { return nil, nil },
+		DialContext: (&net.Dialer{
+			Timeout:   5 * time.Second,
+			KeepAlive: 15 * time.Second,
+		}).DialContext,
+		TLSHandshakeTimeout: 10 * time.Second,
+		ForceAttemptHTTP2:   false,
+		TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{},
+		DisableKeepAlives:   true,
 	}
 	if proxy != "" {
 		u, err := url.Parse(proxy)
@@ -172,24 +206,23 @@ type bodyTooLarge struct{}
 
 func (*bodyTooLarge) Error() string { return "subscription body exceeds 16MB" }
 
-func canTryNext(err error) bool {
-	if err == nil || errors.Is(err, context.Canceled) {
-		return false
+func chooseFetchErr(directErr, proxyErr error) error {
+	if directErr != nil && (statusOrFormat(directErr) || proxyErr == nil || !statusOrFormat(proxyErr)) {
+		return directErr
 	}
+	if proxyErr != nil {
+		return proxyErr
+	}
+	return directErr
+}
+
+func statusOrFormat(err error) bool {
 	var status *statusError
 	if errors.As(err, &status) {
-		switch status.code {
-		case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout, http.StatusProxyAuthRequired:
-			return status.viaProxy
-		default:
-			return false
-		}
+		return true
 	}
-	var big *bodyTooLarge
-	if errors.As(err, &big) {
-		return false
-	}
-	return true
+	msg := err.Error()
+	return strings.Contains(msg, "subscription body") || strings.Contains(msg, "subscription has no nodes")
 }
 
 func parseUsage(header http.Header) *configstore.SubUsage {
@@ -381,7 +414,7 @@ func knownScheme(line string) bool {
 		return false
 	}
 	switch strings.ToLower(scheme) {
-	case "vmess", "vless", "ss", "ssr", "trojan", "hysteria2", "hy2", "tuic", "socks5", "socks", "http", "https", "anytls":
+	case "vmess", "vless", "ss", "ssr", "trojan", "hysteria2", "hy2", "hysteria", "tuic", "socks5", "socks", "http", "https", "anytls", "wireguard", "wg", "snell", "mieru":
 		return true
 	default:
 		return false

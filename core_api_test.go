@@ -140,6 +140,15 @@ func TestPublicErrModeMatchIgnoresUnrelatedText(t *testing.T) {
 			t.Fatalf("%v mapped to %s", err, got)
 		}
 	}
+	if got, want := publicErr(errors.New("subscription status 403")), "订阅下载失败（HTTP 403）"; got != want {
+		t.Fatalf("status = %s", got)
+	}
+	if got, want := publicErr(errors.New("get subscription status 520: cloudflare")), "订阅下载失败（HTTP 520）"; got != want {
+		t.Fatalf("wrapped status = %s", got)
+	}
+	if got := publicErr(errors.New("subscription status")); got != "订阅下载失败，服务器返回错误" {
+		t.Fatalf("status without code = %s", got)
+	}
 	if publicErr(errors.New("mode is empty")) != modeText || publicErr(errors.New(`mode "tun"`)) != modeText {
 		t.Fatal("exact mode errors were not translated")
 	}
@@ -516,12 +525,12 @@ func TestBatchSubUpdateContinuesAfterFailure(t *testing.T) {
 	if byID["three"].NodeCount != 5 || byID["three"].LastError != "" || byID["three"].UpdatedAt.IsZero() {
 		t.Fatalf("three = %+v", byID["three"])
 	}
-	if byID["two"].NodeCount != 0 || byID["two"].LastError != "订阅下载失败，服务器返回错误" || !byID["two"].UpdatedAt.IsZero() {
+	if byID["two"].NodeCount != 0 || byID["two"].LastError != "订阅下载失败（HTTP 500）" || !byID["two"].UpdatedAt.IsZero() {
 		t.Fatalf("two = %+v", byID["two"])
 	}
 	want := []subUpdateItem{
 		{ID: "one", OK: true},
-		{ID: "two", OK: false, Error: "订阅下载失败，服务器返回错误"},
+		{ID: "two", OK: false, Error: "订阅下载失败（HTTP 500）"},
 		{ID: "three", OK: true},
 	}
 	for i, item := range want {
@@ -537,7 +546,7 @@ func TestBatchSubUpdateContinuesAfterFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(stored) != 3 || stored[0].LastError != "" || stored[1].LastError != "订阅下载失败，服务器返回错误" || stored[2].LastError != "" {
+	if len(stored) != 3 || stored[0].LastError != "" || stored[1].LastError != "订阅下载失败（HTTP 500）" || stored[2].LastError != "" {
 		t.Fatalf("stored errors = %q %q %q", stored[0].LastError, stored[1].LastError, stored[2].LastError)
 	}
 	dir := filepath.Join(rt.coreDir, "providers")
@@ -552,6 +561,46 @@ func TestBatchSubUpdateContinuesAfterFailure(t *testing.T) {
 	}
 	if strings.Contains(rec.Body.String(), configstoreSecret(t)) || strings.Contains(rec.Body.String(), `"secret"`) {
 		t.Fatalf("secret in batch response %s", rec.Body.String())
+	}
+}
+
+func TestBatchUpdateSkipsReloadWhenEveryDownloadFails(t *testing.T) {
+	useTempConfig(t)
+	root := t.TempDir()
+	t.Setenv("LOCALAPPDATA", root)
+	t.Setenv("USERPROFILE", filepath.Join(root, "home"))
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "blocked", http.StatusForbidden)
+	}))
+	defer bad.Close()
+	if err := configstore.SaveSubscriptions([]configstore.Subscription{
+		{ID: "one", Name: "one", URL: bad.URL, Enabled: true},
+		{ID: "two", Name: "two", URL: bad.URL, Enabled: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fc := &fakeCore{running: true, mode: core.ModeRule}
+	rt := newAppRuntime(nil)
+	rt.core = fc
+	rt.coreDir = t.TempDir()
+	rt.proxyURLs = func() []string { return nil }
+	rec := postJSON(rt.handleSubsUpdate, `{}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("batch %s", rec.Body.String())
+	}
+	if fc.reloads != 0 {
+		t.Fatalf("reloads %d", fc.reloads)
+	}
+	var body subsUpdateResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Results) != 2 || body.Results[0].OK || body.Results[1].OK {
+		t.Fatalf("results %+v", body.Results)
+	}
+	if body.Results[0].Error != "订阅下载失败（HTTP 403）" {
+		t.Fatalf("error %q", body.Results[0].Error)
 	}
 }
 

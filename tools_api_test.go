@@ -60,6 +60,43 @@ func enableApp(t *testing.T, id string, on bool) {
 	}
 }
 
+func TestApplyEnabledTargetsRewritesEnabledApps(t *testing.T) {
+	useTempHome(t)
+	cursor := cursorSettings(t)
+	writeRaw(t, cursor, []byte("{}\n"))
+	rt := &appRuntime{}
+	if err := rt.applyEnabledTargetsLocked(0); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.applyEnabledTargetsLocked(27892); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(readRaw(t, cursor), []byte("27892")) {
+		t.Fatal("wrote a proxy while no app was enabled")
+	}
+	enableApp(t, "cursor", true)
+	if err := rt.applyEnabledTargetsLocked(27892); err != nil {
+		t.Fatal(err)
+	}
+	got := readRaw(t, cursor)
+	if !bytes.Contains(got, []byte("http://127.0.0.1:27892")) {
+		t.Fatalf("cursor = %s", got)
+	}
+	cfg := mustAppConfig(t)
+	if !cfg.IsAppEnabled("cursor") || cfg.SyncUserEnv {
+		t.Fatalf("flags = %+v", cfg)
+	}
+}
+
+func readRaw(t *testing.T, path string) []byte {
+	t.Helper()
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
 func TestToggleOnCoreStoppedDoesNotWriteAppFiles(t *testing.T) {
 	useTempHome(t)
 	original := []byte("{\"editor.fontSize\":14}\n")
