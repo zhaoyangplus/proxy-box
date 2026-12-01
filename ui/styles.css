@@ -547,6 +547,12 @@ input[type=number]::-webkit-inner-spin-button { opacity: .5; }
 .path .mono { font-size: 11.5px; flex: 1; }
 .path .ibtn { background: transparent; width: 24px; height: 24px; }
 .tool-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; padding-top: 12px; }
+.tun-card, .route-card { margin-bottom: 14px; }
+.route-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.route-tools .field { flex: 1; min-width: 160px; height: 32px; border: 0; border-radius: 10px; background: var(--fill); padding: 0 10px; }
+.route-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--sep); }
+.route-row .row-main { flex: 1; min-width: 0; }
+.route-row .seg { flex: none; }
 
 /* ---------- 诊断 ---------- */
 .diag { display: flex; flex-direction: column; gap: 14px; }

@@ -10,6 +10,8 @@
   var lastTargets = null;
   var lastPort;
   var lastBusyId = "";
+  var routeQuery = "";
+  var routeFilter = "all";
 
   function rawTargets() {
     var snap = PB.state.snapshot;
@@ -50,7 +52,15 @@
         return;
       }
     }
-    rootEl.innerHTML = L.pageHTML(targets, { port: nowPort, busyId: busyId });
+    rootEl.innerHTML = L.pageHTML(targets, {
+      port: nowPort,
+      busyId: busyId,
+      routing: true,
+      apps: (PB.state && PB.state.appRoutes) || [],
+      tun: (PB.state && PB.state.tun) || {},
+      query: routeQuery,
+      filter: routeFilter
+    });
     lastSig = sig;
     lastTargets = targets;
     lastPort = nowPort;
@@ -188,7 +198,10 @@
     var actEl = event.target && event.target.closest ? event.target.closest("[data-act]") : null;
     if (!actEl || actEl.disabled) return;
     var card = event.target.closest("[data-tid]");
-    if (!card) return;
+    if (!card) {
+      routeClick(actEl);
+      return;
+    }
     var target = targetById(card.getAttribute("data-tid"));
     if (!target) return;
     var act = actEl.getAttribute("data-act");
@@ -198,6 +211,82 @@
     else if (act === "launch") launch(target);
     else if (act === "shortcut") shortcut(target);
     else if (act === "env") copyEnv();
+  }
+
+  function routeClick(actEl) {
+    var act = actEl.getAttribute("data-act");
+    if (act === "tun-toggle") {
+      var tun = (PB.state && PB.state.tun) || {};
+      if (!tun.serviceInstalled && !tun.enabled) {
+        PB.confirmSheet({
+          title: "安装 TUN 服务？",
+          okLabel: "安装并开启",
+          body: "首次开启 TUN 需要一次系统授权，用来安装后台服务。之后可以随时关闭。",
+          onOk: function () {
+            return PB.api("POST", "/api/tun/service/install", {}).then(function () {
+              return PB.api("POST", "/api/tun/set", { enabled: true, stack: tun.stack || "mixed" });
+            }).then(function (res) {
+              PB.state.tun = res;
+              show();
+            });
+          }
+        });
+        return;
+      }
+      PB.api("POST", "/api/tun/set", { enabled: !tun.enabled, stack: tun.stack || "mixed" }).then(function (res) {
+        PB.state.tun = res;
+        show();
+      }).catch(function (err) {
+        PB.toast((err && err.message) || "TUN 切换失败", { tone: "err" });
+      });
+      return;
+    }
+    if (act === "tun-install") {
+      PB.api("POST", "/api/tun/service/install", {}).then(function (res) { PB.state.tun = res; show(); }).catch(function (err) {
+        PB.toast((err && err.message) || "安装失败", { tone: "err" });
+      });
+      return;
+    }
+    if (act === "tun-uninstall") {
+      PB.api("POST", "/api/tun/service/uninstall", {}).then(function (res) { PB.state.tun = res; show(); }).catch(function (err) {
+        PB.toast((err && err.message) || "卸载失败", { tone: "err" });
+      });
+      return;
+    }
+    if (act === "route-filter") {
+      routeFilter = actEl.getAttribute("data-filter") || "all";
+      show();
+      return;
+    }
+    if (act === "route-refresh") {
+      PB.api("GET", "/api/apps/discover").then(function (res) {
+        PB.state.appRoutes = (res && res.apps) || [];
+        show();
+      }).catch(function (err) { PB.toast((err && err.message) || "刷新失败", { tone: "err" }); });
+      return;
+    }
+    if (act === "route-add") {
+      PB.api("POST", "/api/apps/browse", {}).then(function (res) {
+        if (res && res.manual) PB.toast(res.message || "请手动输入路径", { tone: "info" });
+        else if (res && res.app) {
+          return PB.api("POST", "/api/apps/routes", { id: res.app.id, name: res.app.name, exeName: res.app.exeName, appRoot: res.app.appRoot, matchMode: res.app.matchMode, policy: "dedicated", enabled: true });
+        }
+      }).then(function () { return PB.api("GET", "/api/apps/discover"); }).then(function (res) {
+        if (res && res.apps) PB.state.appRoutes = res.apps;
+        show();
+      }).catch(function (err) { PB.toast((err && err.message) || "添加失败", { tone: "err" }); });
+      return;
+    }
+    if (act === "policy" || act === "remove-route") {
+      var id = actEl.getAttribute("data-app");
+      var policy = act === "remove-route" ? "default" : actEl.getAttribute("data-policy");
+      PB.api("POST", "/api/apps/routes", { id: id, policy: policy, enabled: policy !== "default" }).then(function () {
+        return PB.api("GET", "/api/apps/discover");
+      }).then(function (res) {
+        PB.state.appRoutes = (res && res.apps) || [];
+        show();
+      }).catch(function (err) { PB.toast((err && err.message) || "保存失败", { tone: "err" }); });
+    }
   }
 
   function bindTop() {

@@ -29,6 +29,7 @@ import (
 	"proxy-box/internal/speedtest"
 	"proxy-box/internal/sysproxy"
 	"proxy-box/internal/tray"
+	"proxy-box/internal/tunservice"
 	"proxy-box/internal/updater"
 )
 
@@ -109,7 +110,15 @@ func main() {
 	showVersion := flag.Bool("version", false, "Print Proxy Box version and exit")
 	restarted := flag.Bool("restarted", false, "Internal flag indicating process was restarted after self-update")
 	webMode := flag.Bool("web", false, "Open the UI in the system browser instead of a native window")
+	tunService := flag.Bool("tun-service", false, "Run the privileged TUN helper")
+	serviceInstall := flag.Bool("service-install", false, "Install the TUN helper")
+	serviceUninstall := flag.Bool("service-uninstall", false, "Remove the TUN helper")
+	serviceCore := flag.String("service-core", "", "Core directory for the TUN helper")
 	flag.Parse()
+
+	if *tunService || *serviceInstall || *serviceUninstall {
+		os.Exit(runTunCommand(*tunService, *serviceInstall, *serviceUninstall, *serviceCore))
+	}
 
 	if takeEarlyCLI(os.Stdout, *showVersion, *selfTest, updater.CleanupOldBinary, runSelfTest) {
 		return
@@ -616,6 +625,27 @@ func handleOpenPath(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(rw, http.StatusOK, map[string]any{"ok": true})
+}
+
+func runTunCommand(resident, install, uninstall bool, coreDir string) int {
+	if resident {
+		if err := tunservice.RunResident(coreDir); err != nil {
+			fmt.Fprintln(os.Stderr, err.Error())
+			return 1
+		}
+		return 0
+	}
+	var err error
+	if uninstall {
+		err = tunservice.Uninstall()
+	} else if install {
+		err = tunservice.Install(coreDir)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
+		return 1
+	}
+	return 0
 }
 
 func handleOpenURL(rw http.ResponseWriter, r *http.Request) {

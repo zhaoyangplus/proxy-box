@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -38,6 +40,19 @@ type AppConfig struct {
 	DelayTestURL         string          `json:"delayTestURL,omitempty"`
 	SpeedTestURL         string          `json:"speedTestURL,omitempty"`
 	SpeedTestMaxMB       int             `json:"speedTestMaxMB,omitempty"`
+	AppRoutes            []AppRouteRule  `json:"appRoutes,omitempty"`
+}
+
+// AppRouteRule is one user-defined process policy.
+// Policy is dedicated, proxy, or direct. MatchMode is dir or name.
+type AppRouteRule struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	ExeName   string `json:"exeName"`
+	AppRoot   string `json:"appRoot"`
+	MatchMode string `json:"matchMode"`
+	Policy    string `json:"policy"`
+	Enabled   bool   `json:"enabled"`
 }
 
 func (c AppConfig) IsAutoOptimizeEnabled() bool {
@@ -306,6 +321,7 @@ func cloneConfig(cfg AppConfig) AppConfig {
 
 func normalizeConfig(cfg AppConfig) AppConfig {
 	fillAppDefaults(&cfg)
+	cfg.AppRoutes = normalizeAppRoutes(cfg.AppRoutes)
 	if cfg.ManagedApps == nil {
 		cfg.ManagedApps = allManagedApps(false)
 	} else {
@@ -442,6 +458,8 @@ type CoreSettings struct {
 	Mode            string `json:"mode"` // rule, global, or direct
 	BypassCN        bool   `json:"bypassCN"`
 	SystemProxy     bool   `json:"systemProxy"`
+	TunEnabled      bool   `json:"tunEnabled"`
+	TunStack        string `json:"tunStack,omitempty"`
 }
 
 // LoadCoreSettings reads core.json. A missing file is created with default ports and a random Secret.
@@ -642,7 +660,64 @@ func fillCoreDefaults(cfg *CoreSettings) (bool, error) {
 		cfg.Secret = secret
 		filled = true
 	}
+	stack := strings.ToLower(strings.TrimSpace(cfg.TunStack))
+	switch stack {
+	case "":
+	case "mixed", "system", "gvisor":
+		if cfg.TunStack != stack {
+			cfg.TunStack = stack
+			filled = true
+		}
+	default:
+		cfg.TunStack = "mixed"
+		filled = true
+	}
 	return filled, nil
+}
+
+var appRouteIDRe = regexp.MustCompile(`^[a-z0-9_-]+$`)
+
+// NormalizeAppRoutes drops illegal rules and duplicate ids.
+func NormalizeAppRoutes(in []AppRouteRule) []AppRouteRule {
+	return normalizeAppRoutes(in)
+}
+
+func normalizeAppRoutes(in []AppRouteRule) []AppRouteRule {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []AppRouteRule
+	for _, rule := range in {
+		rule.ID = strings.ToLower(strings.TrimSpace(rule.ID))
+		rule.Name = strings.TrimSpace(rule.Name)
+		rule.ExeName = strings.TrimSpace(rule.ExeName)
+		rule.AppRoot = strings.TrimSpace(rule.AppRoot)
+		rule.MatchMode = strings.ToLower(strings.TrimSpace(rule.MatchMode))
+		rule.Policy = strings.ToLower(strings.TrimSpace(rule.Policy))
+		if rule.MatchMode == "" {
+			rule.MatchMode = "dir"
+		}
+		if !appRouteIDRe.MatchString(rule.ID) || seen[rule.ID] {
+			continue
+		}
+		switch rule.Policy {
+		case "dedicated", "proxy", "direct":
+		default:
+			continue
+		}
+		switch rule.MatchMode {
+		case "dir", "name":
+		default:
+			continue
+		}
+		if strings.ContainsAny(rule.ExeName, "\r\n") || strings.ContainsAny(rule.AppRoot, "\r\n") || strings.ContainsAny(rule.Name, "\r\n") {
+			continue
+		}
+		seen[rule.ID] = true
+		out = append(out, rule)
+	}
+	return out
 }
 
 func randomSecret() (string, error) {

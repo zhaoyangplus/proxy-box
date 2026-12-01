@@ -1,0 +1,104 @@
+package core
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"proxy-box/internal/mihomo"
+)
+
+func TestAppRoutesRenderBeforeBuiltinRules(t *testing.T) {
+	rules := renderRules([]string{"cursor"}, []AppRoute{
+		{Enabled: false, Policy: "proxy", ExeName: "Skip.exe", MatchMode: "name"},
+		{Enabled: true, Policy: "dedicated", MatchMode: "dir", AppRoot: `C:\Program Files\Windsurf`},
+		{Enabled: true, Policy: "proxy", MatchMode: "name", ExeName: "Discord.exe"},
+		{Enabled: true, Policy: "direct", MatchMode: "dir", AppRoot: "bad\nroot", ExeName: "X.exe"},
+	}, false, false)
+	joined := strings.Join(rules, "\n")
+	self := rules[5]
+	if !strings.HasPrefix(self, "PROCESS-NAME,") || !strings.HasSuffix(self, ","+mihomo.AIGroupName) {
+		t.Fatalf("self %s", self)
+	}
+	dirRule := rules[6]
+	if !strings.HasPrefix(dirRule, "PROCESS-PATH-REGEX,(?i)^") || !strings.Contains(dirRule, `Program Files\\Windsurf`) || !strings.HasSuffix(dirRule, `[\\/].*,`+mihomo.AIGroupName) {
+		t.Fatalf("dir %s", dirRule)
+	}
+	if rules[7] != "PROCESS-NAME,Discord.exe,PROXY" {
+		t.Fatalf("name %s", rules[7])
+	}
+	if strings.Contains(joined, "bad") || strings.Contains(joined, "Skip.exe") {
+		t.Fatal(joined)
+	}
+	discord := strings.Index(joined, "PROCESS-NAME,Discord.exe,PROXY")
+	domain := strings.Index(joined, "DOMAIN-SUFFIX,")
+	if discord < 0 || domain < 0 || discord > domain {
+		t.Fatal(joined)
+	}
+}
+
+func TestTUNRenderStaysOffUnlessEnabled(t *testing.T) {
+	off, err := Render(ConfigParams{Secret: "s", Mode: ModeRule}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(off, "dns:\n  enable: false\n") || strings.Contains(off, "\ntun:\n") || strings.Contains(off, "fake-ip") {
+		t.Fatalf("off =\n%s", off)
+	}
+	on, err := Render(ConfigParams{Secret: "s", Mode: ModeRule, TunEnabled: true, TunStack: "gvisor"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, needle := range []string{
+		"enable: true",
+		"enhanced-mode: fake-ip",
+		"fake-ip-range: 198.18.0.1/16",
+		"*.lan",
+		"223.5.5.5",
+		"https://doh.pub/dns-query",
+		"stack: gvisor",
+		"auto-route: true",
+		"dns-hijack:",
+		"tcp://any:53",
+		"strict-route: false",
+		"192.168.0.0/16",
+	} {
+		if !strings.Contains(on, needle) {
+			t.Fatalf("missing %s\n%s", needle, on)
+		}
+	}
+}
+
+func TestManagerTunServiceRequired(t *testing.T) {
+	dir := t.TempDir()
+	bin := writeHeaderBinary(t, dir)
+	m := NewManager(dir)
+	_, err := m.Start(t.Context(), bin, ConfigParams{Secret: "s", Mode: ModeRule, TunEnabled: true}, nil)
+	if err != ErrTunServiceNotReady {
+		t.Fatalf("err %v", err)
+	}
+	fake := &recordingTun{}
+	m.SetTunController(fake)
+	_, err = m.Start(t.Context(), bin, ConfigParams{Secret: "s", Mode: ModeRule, TunEnabled: true}, nil)
+	if err != ErrTunServiceNotReady || fake.starts != 1 {
+		t.Fatalf("start err %v starts %d", err, fake.starts)
+	}
+	if err := m.Stop(); err != nil || fake.stops != 0 {
+		t.Fatalf("stop %v stops %d", err, fake.stops)
+	}
+}
+
+type recordingTun struct {
+	starts int
+	stops  int
+}
+
+func (r *recordingTun) Start(context.Context, string, string, int) error {
+	r.starts++
+	return ErrTunServiceNotReady
+}
+
+func (r *recordingTun) Stop(context.Context) error {
+	r.stops++
+	return nil
+}

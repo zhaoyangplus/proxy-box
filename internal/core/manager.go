@@ -19,8 +19,9 @@ import (
 const readyTimeout = 5 * time.Second
 
 var (
-	ErrAlreadyRunning = errors.New("core already running")
-	ErrNotRunning     = errors.New("core is not running")
+	ErrAlreadyRunning     = errors.New("core already running")
+	ErrNotRunning         = errors.New("core is not running")
+	ErrTunServiceNotReady = errors.New("tun service is not ready")
 
 	controllerHTTP = &http.Client{
 		Transport: &http.Transport{
@@ -67,6 +68,24 @@ type Manager struct {
 	configPath string
 	binaryPath string
 	onExit     func()
+	tun        TunController
+	viaTun     bool
+}
+
+// TunController starts and stops mihomo when TUN needs a privileged helper.
+type TunController interface {
+	Start(ctx context.Context, binaryPath, coreDir string, ownerPID int) error
+	Stop(ctx context.Context) error
+}
+
+// SetTunController installs the privileged helper used when TUN is enabled.
+func (m *Manager) SetTunController(t TunController) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.tun = t
+	m.mu.Unlock()
 }
 
 // NewManager prepares a manager for coreDir. The directory is created on Start.
@@ -98,14 +117,22 @@ func (m *Manager) Start(ctx context.Context, binaryPath string, params ConfigPar
 		m.mu.Lock()
 		same := m.generation == gen
 		var run *running
+		var tun TunController
+		via := false
 		if same {
 			run = m.run
+			via = m.viaTun
+			tun = m.tun
 			m.run = nil
+			m.viaTun = false
 			m.phase = phaseStopped
 		}
 		m.mu.Unlock()
 		if same {
 			cleanupRun(run)
+			if via && tun != nil {
+				_ = tun.Stop(context.Background())
+			}
 		}
 	}()
 
@@ -139,14 +166,38 @@ func (m *Manager) Start(ctx context.Context, binaryPath string, params ConfigPar
 		return Status{}, err
 	}
 	logPath := filepath.Join(m.dir, LogFileName)
-	child, err := startChild(binaryPath, m.dir, logPath, []string{"-d", m.dir})
-	if err != nil {
-		return Status{}, err
+	var child *running
+	if params.TunEnabled && !tunCapsReady(binaryPath) {
+		m.mu.Lock()
+		tun := m.tun
+		m.mu.Unlock()
+		if tun == nil {
+			return Status{}, ErrTunServiceNotReady
+		}
+		if err = tun.Start(ctx, binaryPath, m.dir, os.Getpid()); err != nil {
+			if errors.Is(err, ErrTunServiceNotReady) {
+				return Status{}, err
+			}
+			return Status{}, fmt.Errorf("%w: %v", ErrTunServiceNotReady, err)
+		}
+		m.mu.Lock()
+		m.viaTun = true
+		m.mu.Unlock()
+	} else {
+		child, err = startChild(binaryPath, m.dir, logPath, []string{"-d", m.dir})
+		if err != nil {
+			return Status{}, err
+		}
 	}
 	m.mu.Lock()
 	if m.generation != gen {
+		via := m.viaTun
+		tun := m.tun
 		m.mu.Unlock()
 		cleanupRun(child)
+		if via && tun != nil {
+			_ = tun.Stop(context.Background())
+		}
 		return Status{}, ErrAlreadyRunning
 	}
 	m.run = child
@@ -176,7 +227,9 @@ func (m *Manager) Start(ctx context.Context, binaryPath string, params ConfigPar
 	m.phase = phaseRunning
 	m.version = ver
 	st = m.snapshot()
-	go m.watchDone(gen, child)
+	if child != nil {
+		go m.watchDone(gen, child)
+	}
 	m.mu.Unlock()
 	return st, nil
 }
@@ -218,11 +271,17 @@ func (m *Manager) watchDone(gen int, r *running) {
 func (m *Manager) Stop() error {
 	m.mu.Lock()
 	run := m.run
+	via := m.viaTun
+	tun := m.tun
 	m.run = nil
+	m.viaTun = false
 	m.phase = phaseStopped
 	m.generation++
 	m.mu.Unlock()
 	cleanupRun(run)
+	if via && tun != nil {
+		_ = tun.Stop(context.Background())
+	}
 	return nil
 }
 

@@ -43,6 +43,20 @@ type ConfigParams struct {
 	BypassCN        bool
 	GeoReady        bool
 	EnabledAIApps   []string
+	TunEnabled      bool
+	TunStack        string
+	AppRoutes       []AppRoute
+}
+
+// AppRoute is one custom process policy rendered into mihomo rules.
+type AppRoute struct {
+	ID        string
+	Name      string
+	ExeName   string
+	AppRoot   string
+	MatchMode string
+	Policy    string
+	Enabled   bool
 }
 
 // ProviderSpec is one subscription file the core should load.
@@ -85,7 +99,7 @@ func Render(params ConfigParams, providers []ProviderSpec) (string, error) {
 	b.WriteString("keep-alive-interval: 30\n")
 	fmt.Fprintf(&b, "external-controller: %s\n", yamlSingle(fmt.Sprintf("127.0.0.1:%d", params.ControllerPort)))
 	fmt.Fprintf(&b, "secret: %s\n", yamlSingle(params.Secret))
-	b.WriteString("dns:\n  enable: false\n")
+	writeDNSAndTUN(&b, params)
 	b.WriteString("profile:\n  store-selected: true\n")
 	b.WriteString("listeners:\n")
 	writeListener(&b, clashscript.DedicatedListenerName, params.AIDedicatedPort, true, mihomo.AIGroupName)
@@ -93,7 +107,7 @@ func Render(params ConfigParams, providers []ProviderSpec) (string, error) {
 	writeProviders(&b, enabled)
 	writeGroups(&b, enabled)
 	b.WriteString("rules:\n")
-	for _, rule := range renderRules(params.EnabledAIApps, params.BypassCN, params.GeoReady) {
+	for _, rule := range renderRules(params.EnabledAIApps, params.AppRoutes, params.BypassCN, params.GeoReady) {
 		fmt.Fprintf(&b, "  - %s\n", yamlSingle(rule))
 	}
 	return b.String(), nil
@@ -133,7 +147,43 @@ func normalizeParams(p ConfigParams) (ConfigParams, error) {
 		return p, err
 	}
 	p.Mode = mode
+	switch strings.ToLower(strings.TrimSpace(p.TunStack)) {
+	case "", "mixed":
+		p.TunStack = "mixed"
+	case "system", "gvisor":
+		p.TunStack = strings.ToLower(strings.TrimSpace(p.TunStack))
+	default:
+		return p, fmt.Errorf("tun stack %q", p.TunStack)
+	}
 	return p, nil
+}
+
+func writeDNSAndTUN(b *strings.Builder, p ConfigParams) {
+	if !p.TunEnabled {
+		b.WriteString("dns:\n  enable: false\n")
+		return
+	}
+	b.WriteString("dns:\n")
+	b.WriteString("  enable: true\n")
+	b.WriteString("  enhanced-mode: fake-ip\n")
+	b.WriteString("  fake-ip-range: 198.18.0.1/16\n")
+	b.WriteString("  fake-ip-filter:\n")
+	for _, item := range []string{"*.lan", "*.local", "+.msftconnecttest.com", "+.msftncsi.com", "localhost.ptlogin2.qq.com", "time.*.com", "ntp.*.com", "+.stun.*.*", "+.stun.*.*.*"} {
+		fmt.Fprintf(b, "    - %s\n", yamlSingle(item))
+	}
+	b.WriteString("  default-nameserver:\n    - 223.5.5.5\n    - 119.29.29.29\n")
+	b.WriteString("  nameserver:\n    - https://doh.pub/dns-query\n    - https://dns.alidns.com/dns-query\n")
+	b.WriteString("tun:\n")
+	b.WriteString("  enable: true\n")
+	fmt.Fprintf(b, "  stack: %s\n", p.TunStack)
+	b.WriteString("  auto-route: true\n")
+	b.WriteString("  auto-detect-interface: true\n")
+	b.WriteString("  dns-hijack:\n    - any:53\n    - tcp://any:53\n")
+	b.WriteString("  strict-route: false\n")
+	b.WriteString("  route-exclude-address:\n")
+	for _, cidr := range []string{"127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16"} {
+		fmt.Fprintf(b, "    - %s\n", cidr)
+	}
 }
 
 // InvalidModeError is an empty mode or a mode other than rule, global, or direct.
@@ -261,7 +311,7 @@ func writeGroup(b *strings.Builder, name, typ string, proxies, use []string, url
 	}
 }
 
-func renderRules(enabled []string, bypassCN, geoReady bool) []string {
+func renderRules(enabled []string, routes []AppRoute, bypassCN, geoReady bool) []string {
 	self := clashscript.OwnProcess(runtime.GOOS, runtime.GOARCH)
 	rules := []string{
 		"IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
@@ -270,6 +320,11 @@ func renderRules(enabled []string, bypassCN, geoReady bool) []string {
 		"IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
 		"IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
 		"PROCESS-NAME," + self + "," + mihomo.AIGroupName,
+	}
+	for _, route := range routes {
+		if rule, ok := appRouteRule(route); ok {
+			rules = append(rules, rule)
+		}
 	}
 	seenProc := map[string]bool{self: true}
 	seenDomain := map[string]bool{}
@@ -299,6 +354,36 @@ func renderRules(enabled []string, bypassCN, geoReady bool) []string {
 	}
 	rules = append(rules, "MATCH,"+ProxyGroupName)
 	return rules
+}
+
+func appRouteRule(route AppRoute) (string, bool) {
+	if !route.Enabled {
+		return "", false
+	}
+	var target string
+	switch route.Policy {
+	case "dedicated":
+		target = mihomo.AIGroupName
+	case "proxy":
+		target = ProxyGroupName
+	case "direct":
+		target = DirectName
+	default:
+		return "", false
+	}
+	if strings.ContainsAny(route.AppRoot, "\r\n") || strings.ContainsAny(route.ExeName, "\r\n,") {
+		return "", false
+	}
+	if route.MatchMode == "dir" && strings.TrimSpace(route.AppRoot) != "" {
+		root := strings.TrimRight(route.AppRoot, `/\`)
+		pat := "(?i)^" + regexp.QuoteMeta(root) + `[\\/].*`
+		return "PROCESS-PATH-REGEX," + pat + "," + target, true
+	}
+	name := strings.TrimSpace(route.ExeName)
+	if name == "" {
+		return "", false
+	}
+	return "PROCESS-NAME," + name + "," + target, true
 }
 
 // orderedEnabledApps returns known app ids in AppIDs order, once each.

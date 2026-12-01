@@ -31,6 +31,8 @@ func publicErr(err error) string {
 		return "地理数据文件不完整"
 	case errors.Is(err, core.ErrGeoPreflight):
 		return "地理数据无法加载，已关闭绕过大陆"
+	case errors.Is(err, core.ErrTunServiceNotReady):
+		return "TUN 服务还没安装。请先安装后台服务或完成 Linux 授权，然后再开启 TUN"
 	}
 	var syntax *json.SyntaxError
 	var typeErr *json.UnmarshalTypeError
@@ -82,6 +84,12 @@ func publicErr(err error) string {
 		return "内核下载失败"
 	case strings.Contains(msg, "unreachable"):
 		return "通过本地代理下载内核失败"
+	case strings.Contains(msg, "tun service token"):
+		return "TUN 服务鉴权失败"
+	case strings.Contains(msg, "tun binary rejected"), strings.Contains(msg, "tun core dir rejected"), strings.Contains(msg, "tun request denied"):
+		return "TUN 服务拒绝了这次启动"
+	case strings.Contains(msg, "tun stack"):
+		return "TUN 协议栈只能是 mixed、system 或 gvisor"
 	case containsChinese(msg):
 		return msg
 	default:

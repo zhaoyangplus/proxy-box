@@ -247,7 +247,7 @@ func assertRendered(t *testing.T, raw string, params ConfigParams, providers []P
 		t.Fatalf("use %+v", doc.ProxyGroups[1].Use)
 	}
 	geoOn := params.BypassCN && params.GeoReady
-	wantRules := renderRules(params.EnabledAIApps, geoOn, geoOn)
+	wantRules := renderRules(params.EnabledAIApps, nil, geoOn, geoOn)
 	if strings.Join(doc.Rules, "\n") != strings.Join(wantRules, "\n") {
 		t.Fatalf("rules\n%s", strings.Join(doc.Rules, "\n"))
 	}

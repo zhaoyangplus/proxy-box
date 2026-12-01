@@ -70,6 +70,9 @@ type appRuntime struct {
 	preflightGeo func(context.Context, string, string, string) error
 	flight       *subFlight
 	trayState    trayStateCache
+	tunReady     func() bool
+	installTun   func() error
+	uninstallTun func() error
 }
 
 func newAppRuntime(hub *sseHub) *appRuntime {
@@ -431,7 +434,24 @@ func (a *appRuntime) coreParams(settings configstore.CoreSettings) core.ConfigPa
 		BypassCN:        settings.BypassCN,
 		GeoReady:        core.GeoFilesReady(dir),
 		EnabledAIApps:   cfg.EnabledAppIDs(),
+		TunEnabled:      settings.TunEnabled,
+		TunStack:        settings.TunStack,
+		AppRoutes:       coreAppRoutes(cfg.AppRoutes),
 	}
+}
+
+func coreAppRoutes(in []configstore.AppRouteRule) []core.AppRoute {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]core.AppRoute, 0, len(in))
+	for _, rule := range in {
+		out = append(out, core.AppRoute{
+			ID: rule.ID, Name: rule.Name, ExeName: rule.ExeName, AppRoot: rule.AppRoot,
+			MatchMode: rule.MatchMode, Policy: rule.Policy, Enabled: rule.Enabled,
+		})
+	}
+	return out
 }
 
 func providerNodeCounts(ctx context.Context, port int, secret string) (map[string]int, error) {

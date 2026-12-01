@@ -171,9 +171,65 @@
   function pageHTML(targets, state) {
     state = state || {};
     var view = state.pending ? applyEnabled(targets, state.pending.id, state.pending.enabled) : orderedTargets(targets);
-    return '<div class="tools">' + view.map(function (target) {
+    var tools = '<div class="tools">' + view.map(function (target) {
       return cardHTML(target, state.port, state.busyId);
     }).join("") + "</div>";
+    if (!state.routing) return tools;
+    return routingHTML(state) + '<h3 class="group-t">常用 AI 工具</h3>' + tools;
+  }
+
+  var POLICIES = [
+    ["default", "默认"],
+    ["dedicated", "专属"],
+    ["proxy", "代理"],
+    ["direct", "直连"]
+  ];
+
+  function filterApps(apps, query, mode) {
+    var q = String(query || "").trim().toLowerCase();
+    return (apps || []).filter(function (app) {
+      if (!app) return false;
+      if (mode === "configured" && (!app.policy || app.policy === "default")) return false;
+      if (mode === "running" && !app.running) return false;
+      if (!q) return true;
+      return String(app.name || "").toLowerCase().indexOf(q) >= 0 || String(app.exeName || "").toLowerCase().indexOf(q) >= 0;
+    });
+  }
+
+  function routingHTML(state) {
+    var u = util();
+    var tun = state.tun || {};
+    var modeText = tun.enabled ? "TUN 全协议接管" : "免 TUN 精准模式";
+    var capsule = !tun.serviceInstalled ? "未安装" : (tun.serviceRunning ? "运行中" : "已授权");
+    var apps = filterApps(state.apps, state.query, state.filter);
+    var rows = apps.map(function (app) {
+      var policy = app.policy || "default";
+      var segs = POLICIES.map(function (item) {
+        var on = item[0] === policy ? " is-active" : "";
+        return '<button type="button" class="seg-btn' + on + '" data-act="policy" data-policy="' + item[0] + '" data-app="' + u.esc(app.id) + '">' + item[1] + "</button>";
+      }).join("");
+      var where = app.matchMode === "name" ? app.exeName : (app.appRoot || app.exeName || "");
+      return '<div class="route-row" data-app="' + u.esc(app.id) + '">' +
+        '<div class="row-main"><div class="row-title">' + u.esc(app.name || app.exeName || app.id) + "</div>" +
+        '<div class="caption"><span class="run-dot' + (app.running ? "" : " off") + '"></span>' +
+        (app.running ? "运行中 · " + (app.processCount || 1) + " 个进程" : "未运行") +
+        " · " + u.esc(where) + "</div></div>" +
+        '<div class="seg sm">' + segs + "</div>" +
+        '<button type="button" class="btn sm plain" data-act="remove-route" data-app="' + u.esc(app.id) + '">移除</button></div>';
+    }).join("");
+    return '<section class="card tun-card"><div class="tool-top"><div class="row-main"><div class="card-t">' + u.esc(modeText) + '</div>' +
+      '<div class="caption">三端服务 <span class="pill">' + u.esc(capsule) + "</span></div></div>" +
+      u.sw(!!tun.enabled, 'data-act="tun-toggle" aria-label="开启 TUN"', false) + "</div>" +
+      '<div class="tool-acts"><button type="button" class="btn sm" data-act="tun-install">安装服务</button>' +
+      '<button type="button" class="btn sm plain" data-act="tun-uninstall">卸载服务</button></div></section>' +
+      '<section class="card route-card"><div class="route-tools">' +
+      '<input class="field" data-act="route-search" placeholder="搜索应用" value="' + u.esc(state.query || "") + '">' +
+      '<div class="seg sm"><button type="button" class="seg-btn' + (state.filter !== "configured" && state.filter !== "running" ? " is-active" : "") + '" data-act="route-filter" data-filter="all">全部</button>' +
+      '<button type="button" class="seg-btn' + (state.filter === "configured" ? " is-active" : "") + '" data-act="route-filter" data-filter="configured">已配置</button>' +
+      '<button type="button" class="seg-btn' + (state.filter === "running" ? " is-active" : "") + '" data-act="route-filter" data-filter="running">运行中</button></div>' +
+      '<button type="button" class="btn sm" data-act="route-refresh">刷新进程</button>' +
+      '<button type="button" class="btn sm" data-act="route-add">添加应用</button></div>' +
+      '<div class="list">' + (rows || '<p class="caption">没有匹配的应用</p>') + "</div></section>";
   }
 
   function topbarHTML() {
@@ -193,6 +249,8 @@
     chips: chips,
     pageHTML: pageHTML,
     cardHTML: cardHTML,
+    filterApps: filterApps,
+    POLICIES: POLICIES,
     toolsSignature: toolsSignature,
     diffTargets: diffTargets,
     topbarHTML: topbarHTML

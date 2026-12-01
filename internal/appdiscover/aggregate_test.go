@@ -1,0 +1,95 @@
+package appdiscover
+
+import (
+	"strings"
+	"testing"
+
+	"proxy-box/internal/configstore"
+)
+
+func TestAggregateWindowsClustersAndDropsSystem(t *testing.T) {
+	apps := Aggregate("windows", []RawProcess{
+		{Name: "svchost.exe", Path: `C:\Windows\System32\svchost.exe`},
+		{Name: "explorer.exe", Path: `C:\Windows\explorer.exe`},
+		{Name: "ProxyBox.exe", Path: `C:\ProxyBox\ProxyBox.exe`},
+		{Name: "mihomo.exe", Path: `C:\ProxyBox\core\mihomo.exe`},
+		{Name: "Windsurf.exe", Path: `C:\Program Files\Windsurf\app-1.90.0\Windsurf.exe`},
+		{Name: "Windsurf.exe", Path: `C:\Program Files\Windsurf\resources\app\Windsurf.exe`},
+		{Name: "Discord.exe", Path: `C:\Users\me\Downloads\Discord.exe`},
+		{Name: "Cursor.exe", Path: `C:\Users\me\AppData\Local\Programs\cursor\Cursor.exe`},
+	})
+	if len(apps) != 3 {
+		t.Fatalf("apps %+v", apps)
+	}
+	wind := findApp(apps, "Windsurf.exe")
+	if wind.ProcessCount != 2 || wind.MatchMode != "dir" || !strings.EqualFold(wind.AppRoot, `C:\Program Files\Windsurf`) {
+		t.Fatalf("windsurf %+v", wind)
+	}
+	discord := findApp(apps, "Discord.exe")
+	if discord.MatchMode != "name" {
+		t.Fatalf("discord %+v", discord)
+	}
+	cursor := findApp(apps, "Cursor.exe")
+	if cursor.BuiltinID != "cursor" || cursor.MatchMode != "dir" {
+		t.Fatalf("cursor %+v", cursor)
+	}
+}
+
+func TestAggregateDarwinAndLinux(t *testing.T) {
+	mac := Aggregate("darwin", []RawProcess{
+		{Name: "kernel", Path: "/System/Library/Kernels/kernel"},
+		{Name: "Cursor", Path: "/Applications/Cursor.app/Contents/MacOS/Cursor"},
+		{Name: "Cursor Helper", Path: "/Applications/Cursor.app/Contents/Frameworks/Cursor Helper"},
+		{Name: "rg", Path: "/opt/homebrew/bin/rg"},
+		{Name: "mihomo", Path: "/usr/local/bin/mihomo"},
+	})
+	if len(mac) != 2 {
+		t.Fatalf("mac %+v", mac)
+	}
+	cursor := findApp(mac, "Cursor")
+	if cursor.MatchMode != "dir" || cursor.AppRoot != "/Applications/Cursor.app" || cursor.ProcessCount != 2 {
+		t.Fatalf("cursor %+v", cursor)
+	}
+	rg := findApp(mac, "rg")
+	if rg.MatchMode != "name" {
+		t.Fatalf("rg %+v", rg)
+	}
+	linux := Aggregate("linux", []RawProcess{
+		{Name: "systemd", Path: "/usr/lib/systemd/systemd"},
+		{Name: "discord", Path: "/opt/discord/Discord"},
+		{Name: "discord", Path: "/opt/discord/chrome-sandbox"},
+		{Name: "curl", Path: "/usr/bin/curl"},
+		{Name: "proxy-box", Path: "/usr/local/bin/proxy-box"},
+	})
+	if len(linux) != 2 {
+		t.Fatalf("linux %+v", linux)
+	}
+	if app := findApp(linux, "Discord"); app.MatchMode != "dir" || app.AppRoot != "/opt/discord" || app.ProcessCount != 2 {
+		t.Fatalf("discord %+v", app)
+	}
+	if app := findApp(linux, "curl"); app.MatchMode != "name" {
+		t.Fatalf("curl %+v", app)
+	}
+}
+
+func TestFromPathAndMergeSaved(t *testing.T) {
+	app, err := FromPath("windows", `D:\Apps\Windsurf\Windsurf.exe`)
+	if err != nil || app.Running || app.MatchMode != "dir" {
+		t.Fatalf("from %+v %v", app, err)
+	}
+	merged := Merge([]DiscoveredApp{app}, []configstore.AppRouteRule{{
+		ID: "saved_app", Name: "Saved", ExeName: "Saved.exe", MatchMode: "name", Policy: "direct", Enabled: true,
+	}})
+	if len(merged) != 2 || merged[1].Running || merged[1].ID != "saved_app" {
+		t.Fatalf("merged %+v", merged)
+	}
+}
+
+func findApp(apps []DiscoveredApp, exe string) DiscoveredApp {
+	for _, app := range apps {
+		if strings.EqualFold(app.ExeName, exe) {
+			return app
+		}
+	}
+	return DiscoveredApp{}
+}
