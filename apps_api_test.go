@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,6 +35,15 @@ func TestAppRoutesAndTunAPI(t *testing.T) {
 		t.Fatalf("left %+v", cfg.AppRoutes)
 	}
 
+	if err := configstore.UpdateCoreSettings(func(s *configstore.CoreSettings) error {
+		s.Enabled = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rt.ensureBinary = func(context.Context, string, []string, core.ProgressFunc) (string, error) {
+		return "mihomo", nil
+	}
 	rt.core = &fakeCore{running: true, startErr: core.ErrTunServiceNotReady}
 	rec = postJSON(rt.handleTunSet, `{"enabled":true,"stack":"gvisor"}`)
 	if rec.Code == http.StatusOK {

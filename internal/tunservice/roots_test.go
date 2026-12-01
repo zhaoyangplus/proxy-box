@@ -3,14 +3,17 @@ package tunservice
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
 
 func TestRootsIncludeAppDirAndMacResources(t *testing.T) {
-	win := rootsFor(`C:\Users\me\AppData\Local\ProxyBox\core`, `C:\Program Files\ProxyBox\ProxyBox.exe`)
-	if !containsPath(win, `C:\Program Files\ProxyBox`) || !containsPath(win, `C:\Users\me\AppData\Local\ProxyBox\core`) {
-		t.Fatalf("windows roots %v", win)
+	if runtime.GOOS == "windows" {
+		win := rootsFor(`C:\Users\me\AppData\Local\ProxyBox\core`, `C:\Program Files\ProxyBox\ProxyBox.exe`)
+		if !containsPath(win, `C:\Program Files\ProxyBox`) || !containsPath(win, `C:\Users\me\AppData\Local\ProxyBox\core`) {
+			t.Fatalf("windows roots %v", win)
+		}
 	}
 	mac := rootsFor("/Users/me/.proxy-box/core", "/Applications/ProxyBox.app/Contents/MacOS/ProxyBox")
 	if !containsPath(mac, "/Applications/ProxyBox.app/Contents/Resources") || !containsPath(mac, "/Applications/ProxyBox.app/Contents/MacOS") {

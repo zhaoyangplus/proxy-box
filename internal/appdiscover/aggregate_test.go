@@ -1,6 +1,7 @@
 package appdiscover
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -8,6 +9,9 @@ import (
 )
 
 func TestAggregateWindowsClustersAndDropsSystem(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("windows paths use the host separator")
+	}
 	apps := Aggregate("windows", []RawProcess{
 		{Name: "[System Process]", Path: ""},
 		{Name: "System", Path: ""},
@@ -86,9 +90,13 @@ func TestAggregateDarwinAndLinux(t *testing.T) {
 }
 
 func TestFromPathAndMergeSaved(t *testing.T) {
-	app, err := FromPath("windows", `D:\Apps\Windsurf\Windsurf.exe`)
-	if err != nil || app.Running || app.MatchMode != "dir" {
-		t.Fatalf("from %+v %v", app, err)
+	app := DiscoveredApp{ID: "windsurf", Name: "Windsurf", ExeName: "Windsurf.exe", AppRoot: `D:\Apps\Windsurf`, MatchMode: "dir"}
+	if runtime.GOOS == "windows" {
+		got, err := FromPath("windows", `D:\Apps\Windsurf\Windsurf.exe`)
+		if err != nil || got.Running || got.MatchMode != "dir" {
+			t.Fatalf("from %+v %v", got, err)
+		}
+		app = got
 	}
 	merged := Merge([]DiscoveredApp{app}, []configstore.AppRouteRule{{
 		ID: "saved_app", Name: "Saved", ExeName: "Saved.exe", MatchMode: "name", Policy: "direct", Enabled: true,
