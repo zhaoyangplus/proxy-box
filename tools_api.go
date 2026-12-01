@@ -122,13 +122,11 @@ func (a *appRuntime) applyEnabledTargetsLocked(port int) error {
 		return nil
 	}
 	cfg, _ := configstore.LoadConfig()
-	proxyURL := fmt.Sprintf("http://127.0.0.1:%d", port)
-	for _, id := range cfg.EnabledAppIDs() {
-		if _, err := configurator.ApplyTarget(id, proxyURL); err != nil {
-			return err
-		}
+	if len(cfg.EnabledAppIDs()) == 0 && !cfg.SyncUserEnv {
+		return nil
 	}
-	return nil
+	_, err := configurator.ApplyAll(managedApplyOptions(cfg, port, cfg.SyncUserEnv))
+	return err
 }
 
 func (a *appRuntime) handleOneClick(rw http.ResponseWriter, r *http.Request) {

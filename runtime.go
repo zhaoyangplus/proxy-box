@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"proxy-box/internal/configstore"
+	"proxy-box/internal/configurator"
 	"proxy-box/internal/core"
 	"proxy-box/internal/detector"
 	"proxy-box/internal/diagnostics"
@@ -50,6 +51,7 @@ type appRuntime struct {
 	speed        *speedtest.Runner
 	coreDir      string
 	restore      func() error
+	restoreApps  func() error
 	setProxy     func(host string, port int, bypass string) error
 	ensureBinary func(ctx context.Context, coreDir string, proxyURLs []string, onProgress core.ProgressFunc) (string, error)
 	importBinary func(srcPath, coreDir string) (string, error)
@@ -74,10 +76,14 @@ func newAppRuntime(hub *sseHub) *appRuntime {
 	dir := filepath.Join(os.Getenv("LOCALAPPDATA"), "ProxyBox", "core")
 	mgr := core.NewManager(dir)
 	a := &appRuntime{
-		hub:          hub,
-		core:         mgr,
-		coreDir:      dir,
-		restore:      sysproxy.Restore,
+		hub:     hub,
+		core:    mgr,
+		coreDir: dir,
+		restore: sysproxy.Restore,
+		restoreApps: func() error {
+			_, err := configurator.RestoreAll()
+			return err
+		},
 		setProxy:     sysproxy.Set,
 		ensureBinary: core.EnsureBinary,
 		importBinary: core.ImportBinary,
@@ -92,11 +98,14 @@ func (a *appRuntime) handleCoreExit() {
 	if a == nil {
 		return
 	}
+	a.shutdownMu.Lock()
 	if a.restore != nil {
-		a.shutdownMu.Lock()
 		_ = a.restore()
-		a.shutdownMu.Unlock()
 	}
+	if a.restoreApps != nil {
+		_ = a.restoreApps()
+	}
+	a.shutdownMu.Unlock()
 	_ = configstore.UpdateCoreSettings(func(settings *configstore.CoreSettings) error {
 		settings.SystemProxy = false
 		return nil
@@ -137,6 +146,9 @@ func (a *appRuntime) Shutdown() {
 	defer a.shutdownMu.Unlock()
 	if a.restore != nil {
 		_ = a.restore()
+	}
+	if a.restoreApps != nil {
+		_ = a.restoreApps()
 	}
 	if a.core != nil {
 		_ = a.core.Stop()

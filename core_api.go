@@ -698,7 +698,11 @@ func (a *appRuntime) handleSubsUpdate(rw http.ResponseWriter, r *http.Request) {
 		updated = append(updated, next)
 		results = append(results, subUpdateItem{ID: sub.ID, OK: true})
 	}
-	subs, err = a.reloadSubs(r.Context())
+	if id == "" && len(updated) == 0 {
+		subs, err = configstore.LoadSubscriptions()
+	} else {
+		subs, err = a.reloadSubs(r.Context())
+	}
 	if err != nil {
 		writeUserErr(rw, err)
 		return

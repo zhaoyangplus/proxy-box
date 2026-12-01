@@ -139,6 +139,11 @@ func TestUpdateAllSchemes(t *testing.T) {
 		"http://k",
 		"https://l",
 		"anytls://m",
+		"wireguard://n",
+		"wg://o",
+		"hysteria://p",
+		"snell://q",
+		"mieru://r",
 		"VMESS://upper",
 	}
 	text := strings.Join(lines, "\n")
@@ -243,16 +248,15 @@ func TestUpdateProxyStatusFallback(t *testing.T) {
 	})
 
 	t.Run("404", func(t *testing.T) {
-		_, err, path, hits, originHits := runViaProxies(t, http.StatusOK, canonical, []int{http.StatusNotFound, http.StatusOK})
-		if err == nil {
-			t.Fatal("expected error")
+		res, err, path, hits, originHits := runViaProxies(t, http.StatusOK, canonical, []int{http.StatusNotFound, http.StatusOK})
+		if err != nil {
+			t.Fatal(err)
 		}
-		var status *statusError
-		if !errors.As(err, &status) || status.code != http.StatusNotFound || !status.viaProxy {
-			t.Fatalf("err %v", err)
+		if res.NodeCount != 2 {
+			t.Fatalf("nodes %d", res.NodeCount)
 		}
-		assertFile(t, path, []byte(oldBody))
-		if hits[0] == 0 || hits[1] != 0 || originHits != 0 {
+		assertFile(t, path, canonical)
+		if hits[0] == 0 || hits[1] == 0 || originHits == 0 {
 			t.Fatalf("hits %v origin %d", hits, originHits)
 		}
 	})
@@ -271,6 +275,124 @@ func TestUpdateProxyStatusFallback(t *testing.T) {
 			t.Fatalf("hits %v origin %d", hits, originHits)
 		}
 	})
+}
+
+func TestProxyContentAndStatusFallThrough(t *testing.T) {
+	_, canonical := uriFixture(t)
+	var originHits int32
+	var accept string
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&originHits, 1)
+		accept = r.Header.Get("Accept")
+		_, _ = w.Write(canonical)
+	}))
+	t.Cleanup(origin.Close)
+	var proxyHits int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&proxyHits, 1)
+		_, _ = w.Write([]byte("<html><body>cloudflare</body></html>"))
+	}))
+	t.Cleanup(proxy.Close)
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sub_1.txt")
+	if err := os.WriteFile(path, []byte(oldBody), 0644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Update(context.Background(), configstore.Subscription{
+		ID: "sub_1", URL: origin.URL, Enabled: true,
+	}, []string{"", "  ", proxy.URL, proxy.URL}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.NodeCount != 2 || proxyHits != 1 || originHits != 1 || accept != "*/*" {
+		t.Fatalf("nodes %d proxy %d origin %d accept %q", res.NodeCount, proxyHits, originHits, accept)
+	}
+	assertFile(t, path, canonical)
+
+	_, err, _, hits, directHits := runViaProxies(t, http.StatusInternalServerError, canonical, []int{http.StatusForbidden})
+	var status *statusError
+	if !errors.As(err, &status) || status.code != http.StatusInternalServerError || status.viaProxy {
+		t.Fatalf("err %v", err)
+	}
+	if hits[0] == 0 || directHits == 0 {
+		t.Fatalf("hits %v origin %d", hits, directHits)
+	}
+}
+
+func TestChooseFetchErrKeepsProxyStatusWhenDirectTimesOut(t *testing.T) {
+	proxyStatus := &statusError{code: http.StatusForbidden, viaProxy: true}
+	htmlErr := errors.New("subscription body is html")
+	directTimeout := context.DeadlineExceeded
+	directStatus := &statusError{code: http.StatusBadGateway, viaProxy: false}
+
+	got := chooseFetchErr(directTimeout, proxyStatus)
+	var status *statusError
+	if !errors.As(got, &status) || status.code != http.StatusForbidden || !status.viaProxy {
+		t.Fatalf("proxy status lost: %v", got)
+	}
+	if got = chooseFetchErr(directTimeout, htmlErr); got != htmlErr {
+		t.Fatalf("proxy html lost: %v", got)
+	}
+	if got = chooseFetchErr(directStatus, proxyStatus); !errors.As(got, &status) || status.code != http.StatusBadGateway || status.viaProxy {
+		t.Fatalf("direct status = %v", got)
+	}
+	if got = chooseFetchErr(directTimeout, context.DeadlineExceeded); !errors.Is(got, directTimeout) {
+		t.Fatalf("direct timeout = %v", got)
+	}
+
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "blocked", http.StatusForbidden)
+	}))
+	t.Cleanup(proxy.Close)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	_, err = Update(context.Background(), configstore.Subscription{
+		ID: "sub_1", URL: "http://" + addr, Enabled: true,
+	}, []string{proxy.URL}, t.TempDir())
+	status = nil
+	if !errors.As(err, &status) || status.code != http.StatusForbidden || !status.viaProxy {
+		t.Fatalf("update err = %v", err)
+	}
+}
+
+func TestProxyBodyTooLargeDoesNotFallThrough(t *testing.T) {
+	var originHits int32
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&originHits, 1)
+		_, _ = w.Write([]byte("vmess://a\n"))
+	}))
+	t.Cleanup(origin.Close)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(bytes.Repeat([]byte("a"), maxBody+1))
+	}))
+	t.Cleanup(proxy.Close)
+	dir := t.TempDir()
+	_, err := Update(context.Background(), configstore.Subscription{
+		ID: "sub_1", URL: origin.URL, Enabled: true,
+	}, []string{proxy.URL}, dir)
+	var big *bodyTooLarge
+	if !errors.As(err, &big) || originHits != 0 {
+		t.Fatalf("err %v origin %d", err, originHits)
+	}
+}
+
+func TestCanceledSubscriptionDoesNotFetch(t *testing.T) {
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+	}))
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := Update(ctx, configstore.Subscription{ID: "sub_1", URL: srv.URL}, []string{srv.URL}, t.TempDir())
+	if !errors.Is(err, context.Canceled) || hits != 0 {
+		t.Fatalf("err %v hits %d", err, hits)
+	}
 }
 
 func TestUpdateProxyFallback(t *testing.T) {

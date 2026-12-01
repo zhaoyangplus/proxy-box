@@ -56,6 +56,9 @@ func publicErr(err error) string {
 	case strings.Contains(msg, "subscription body exceeds"):
 		return "订阅内容超过 16MB"
 	case strings.Contains(msg, "subscription status"):
+		if code := subscriptionStatusCode(msg); code != "" {
+			return "订阅下载失败（HTTP " + code + "）"
+		}
 		return "订阅下载失败，服务器返回错误"
 	case strings.Contains(msg, "providers dir is empty"):
 		return "订阅保存目录无效"
@@ -98,6 +101,23 @@ func startFailure(err error) string {
 		return msg
 	}
 	return msg + "。请手动导入 mihomo.exe/.zip"
+}
+
+func subscriptionStatusCode(msg string) string {
+	const key = "subscription status"
+	i := strings.Index(msg, key)
+	if i < 0 {
+		return ""
+	}
+	rest := strings.TrimSpace(msg[i+len(key):])
+	n := 0
+	for n < len(rest) && rest[n] >= '0' && rest[n] <= '9' {
+		n++
+	}
+	if n == 0 {
+		return ""
+	}
+	return rest[:n]
 }
 
 func containsChinese(s string) bool {
