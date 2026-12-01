@@ -1,6 +1,6 @@
 # Proxy Box - 跨平台 AI 工具免 TUN 代理工作台
 
-面向 **Windows、macOS 与 Linux（amd64 & arm64）** 的轻量桌面代理工作台。内置 **mihomo（v1.19.34）** 内核，无需开启全局虚拟网卡（TUN 模式），也无需依赖外部 Clash / v2rayN 客户端，通过双通道端口隔离实现**日常上网**与 **Cursor / Google Antigravity / Claude Code / OpenAI Codex** 各自独立选路、互不干扰。
+面向 **Windows、macOS 与 Linux（amd64 & arm64）** 的轻量桌面代理工作台。内置 **mihomo（v1.19.34）** 内核，默认无需开启全局虚拟网卡，也无需依赖外部 Clash / v2rayN 客户端，通过双通道端口隔离实现**日常上网**与 **Cursor / Google Antigravity / Claude Code / OpenAI Codex** 各自独立选路。需要接管非 HTTP 流量时，可以另行安装常驻 TUN 服务。
 
 - **最新版本下载（六端安装包 + SHA256SUMS）**：https://github.com/zhaoyangplus/proxy-box/releases/latest
 
@@ -39,6 +39,11 @@
 - **系统托盘**：支持托盘快速切换系统代理、路由模式、节点与显隐主窗口（Linux 需桌面环境支持 StatusNotifierItem；极简 WM 如 Hyprland / Sway / i3 会如实提示系统代理不支持，可继续使用 AI 独立端口）。
 - **浏览器回退模式**：运行 `./ProxyBox --web` 可直接通过系统浏览器访问本地控制台（带一次性会话 Cookie 与同源校验）。
 - **应用内自动更新**：基于 GitHub Releases，优先复用当前代理并支持直连回退，强制校验 GitHub 官方域名、SHA-256 摘要与对应平台架构头（PE / Mach-O / ELF）后原子替换重启。
+
+### 5. 应用分流与可选 TUN
+
+- **应用分流**：按进程名或安装目录，把任意应用指定到专属通道、日常代理或直连。
+- **可选 TUN**：Windows 安装系统服务，macOS 安装 LaunchDaemon，Linux 优先给同目录 `mihomo` 授权，否则安装 systemd 服务。不安装时继续使用免 TUN 精准模式。
 
 ## 安装
 
