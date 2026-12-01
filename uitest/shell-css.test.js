@@ -26,6 +26,14 @@ test("backdrop-filter stays on the five fixed layers", function () {
 test("glass specular rim stays inside a mask supports query and ignores clicks", function () {
   const css = fs.readFileSync(path.join(__dirname, "..", "ui", "styles.css"), "utf8");
   assert.match(css, /@supports\s*\(\([^)]*-webkit-mask-composite:\s*xor[^)]*\)\s*or\s*\([^)]*mask-composite:\s*exclude[^)]*\)\)\s*\{[\s\S]*\.glass::after\s*\{[^}]*pointer-events:\s*none/);
+  const rim = css.match(/\.glass::after\s*\{([^}]*)\}/);
+  assert.ok(rim, "missing .glass::after");
+  assert.match(rim[1], /linear-gradient\(145deg, var\(--glass-stroke-hi\) 0%, var\(--glass-stroke-cool\) 24%, var\(--glass-stroke-mid\) 56%, var\(--glass-stroke-warm\) 84%, var\(--glass-stroke-fade\) 100%\)/);
+  assert.equal(rim[1].includes("--glass-rim-cool"), false);
+  assert.equal(rim[1].includes("--glass-rim-warm"), false);
+  assert.match(css, /--glass-shadow:\s*0 0 0 0\.5px rgba\(0, 0, 0, 0\.06\)/);
+  assert.match(css, /--glass-float-shadow:\s*0 0 0 0\.5px rgba\(0, 0, 0, 0\.06\)/);
+  assert.match(css, /--glass-shadow:\s*0 0 0 0\.5px rgba\(0, 0, 0, 0\.55\)/);
 });
 
 test("selected node card shadow stays inside the border box", function () {
