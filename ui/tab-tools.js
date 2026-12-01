@@ -10,6 +10,7 @@
   var lastTargets = null;
   var lastPort;
   var lastBusyId = "";
+  var lastRouteSig = "";
   var routeQuery = "";
   var routeFilter = "all";
 
@@ -38,14 +39,22 @@
     var targets = viewTargets();
     var busyId = pending ? pending.id : "";
     var nowPort = port();
+    var routeState = {
+      apps: (PB.state && PB.state.appRoutes) || [],
+      tun: (PB.state && PB.state.tun) || {},
+      query: routeQuery,
+      filter: routeFilter
+    };
     var sig = L.toolsSignature(targets, nowPort, busyId);
-    if (sig === lastSig && rootEl.querySelector && rootEl.querySelector(".tools")) return;
+    var routeSig = L.routingSignature(routeState);
+    if (sig === lastSig && routeSig === lastRouteSig && rootEl.querySelector && rootEl.querySelector(".tools")) return;
     var changed = lastTargets ? L.diffTargets(lastTargets, targets, lastPort, nowPort, lastBusyId, busyId) : L.ORDER.slice();
-    if (lastSig && changed.length && changed.length < L.ORDER.length && rootEl.querySelector && rootEl.querySelector(".tool")) {
+    if (routeSig === lastRouteSig && lastSig && changed.length && changed.length < L.ORDER.length && rootEl.querySelector && rootEl.querySelector(".tool")) {
       var missed = false;
       for (var i = 0; i < changed.length; i++) if (!replaceTool(changed[i], targets, busyId)) missed = true;
       if (!missed) {
         lastSig = sig;
+        lastRouteSig = routeSig;
         lastTargets = targets;
         lastPort = nowPort;
         lastBusyId = busyId;
@@ -56,15 +65,73 @@
       port: nowPort,
       busyId: busyId,
       routing: true,
-      apps: (PB.state && PB.state.appRoutes) || [],
-      tun: (PB.state && PB.state.tun) || {},
+      apps: routeState.apps,
+      tun: routeState.tun,
       query: routeQuery,
       filter: routeFilter
     });
     lastSig = sig;
+    lastRouteSig = routeSig;
     lastTargets = targets;
     lastPort = nowPort;
     lastBusyId = busyId;
+    mountRouting();
+  }
+
+  function mountRouting() {
+    if (!rootEl) return;
+    var search = rootEl.querySelector("[data-act=route-search]");
+    if (search) {
+      var onInput = function () {
+        routeQuery = search.value || "";
+        var pos = search.selectionStart;
+        show();
+        var again = rootEl && rootEl.querySelector("[data-act=route-search]");
+        if (!again) return;
+        if (again.focus) again.focus();
+        if (pos != null && again.setSelectionRange) again.setSelectionRange(pos, pos);
+      };
+      if (search.addEventListener) search.addEventListener("input", onInput);
+      else search.oninput = onInput;
+    }
+    if (!PB.mountSeg) return;
+    var segs = rootEl.querySelectorAll(".route-row .seg");
+    for (var i = 0; i < segs.length; i++) {
+      (function (seg) {
+        PB.mountSeg(seg, function (value) {
+          saveRoute(appById(seg.getAttribute("data-app")), value);
+        });
+      })(segs[i]);
+    }
+  }
+
+  function appById(id) {
+    var apps = (PB.state && PB.state.appRoutes) || [];
+    for (var i = 0; i < apps.length; i++) if (apps[i] && apps[i].id === id) return apps[i];
+    return { id: id };
+  }
+
+  function saveRoute(app, policy) {
+    return PB.api("POST", "/api/apps/routes", L.routePayload(app, policy)).then(function () {
+      return PB.api("GET", "/api/apps/discover");
+    }).then(function (res) {
+      PB.state.appRoutes = (res && res.apps) || [];
+      show();
+    }).catch(function (err) {
+      PB.toast((err && err.message) || "保存失败", { tone: "err" });
+    });
+  }
+
+  function loadRouting() {
+    if (!PB.api) return;
+    PB.api("GET", "/api/apps/discover").then(function (res) {
+      PB.state.appRoutes = (res && res.apps) || [];
+      show();
+    }).catch(function () {});
+    PB.api("GET", "/api/tun/status").then(function (res) {
+      PB.state.tun = res || {};
+      show();
+    }).catch(function () {});
   }
 
   function replaceTool(id, targets, busyId) {
@@ -277,16 +344,7 @@
       }).catch(function (err) { PB.toast((err && err.message) || "添加失败", { tone: "err" }); });
       return;
     }
-    if (act === "policy" || act === "remove-route") {
-      var id = actEl.getAttribute("data-app");
-      var policy = act === "remove-route" ? "default" : actEl.getAttribute("data-policy");
-      PB.api("POST", "/api/apps/routes", { id: id, policy: policy, enabled: policy !== "default" }).then(function () {
-        return PB.api("GET", "/api/apps/discover");
-      }).then(function (res) {
-        PB.state.appRoutes = (res && res.apps) || [];
-        show();
-      }).catch(function (err) { PB.toast((err && err.message) || "保存失败", { tone: "err" }); });
-    }
+    if (act === "remove-route") saveRoute(appById(actEl.getAttribute("data-app")), "default");
   }
 
   function bindTop() {
@@ -307,6 +365,7 @@
       bindTop();
       root.onclick = onClick;
       show();
+      loadRouting();
       if (!PB.state.snapshot) {
         PB.refreshSnapshot().then(show).catch(function (err) {
           PB.toast((err && err.message) || "读取应用失败", { tone: "err" });

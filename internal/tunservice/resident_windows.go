@@ -2,7 +2,12 @@
 
 package tunservice
 
-import "golang.org/x/sys/windows/svc"
+import (
+	"os"
+	"path/filepath"
+
+	"golang.org/x/sys/windows/svc"
+)
 
 type serviceHandler struct {
 	coreDir string
@@ -37,10 +42,10 @@ func (h *serviceHandler) Execute(args []string, changes <-chan svc.ChangeRequest
 }
 
 func (h *serviceHandler) start() error {
-	token, err := loadOrCreateToken(h.coreDir + `\tun-token`)
-	if err != nil {
-		return err
+	token, err := os.ReadFile(filepath.Join(h.coreDir, "tun-token"))
+	if err != nil || len(token) != 32 {
+		return errTokenMissing
 	}
-	h.srv, err = Listen(Options{Token: token, AuthorizedRoots: []string{h.coreDir}})
+	h.srv, err = Listen(Options{Token: token, AuthorizedRoots: DefaultRoots(h.coreDir), StateDir: h.coreDir})
 	return err
 }

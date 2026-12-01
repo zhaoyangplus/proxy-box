@@ -114,6 +114,9 @@ func (a *appRuntime) handleAppRoutes(rw http.ResponseWriter, r *http.Request) {
 			next = append(next, cur)
 		}
 		if !replaced && !remove {
+			if strings.TrimSpace(req.ExeName) == "" && strings.TrimSpace(req.AppRoot) == "" {
+				return errors.New("应用路径不完整")
+			}
 			if req.Policy == "" {
 				req.Policy = "dedicated"
 			}

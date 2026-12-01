@@ -10,6 +10,7 @@ import (
 
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
+	"proxy-box/internal/tunservice"
 )
 
 func (a *appRuntime) registerTun(mux *http.ServeMux) {
@@ -29,8 +30,13 @@ func (a *appRuntime) handleTunStatus(rw http.ResponseWriter, r *http.Request) {
 
 func (a *appRuntime) tunStatus() map[string]any {
 	settings, _ := configstore.LoadCoreSettings()
-	installed := a != nil && a.tunReady != nil
-	running := false
+	installed, running := false, false
+	if a != nil && a.coreDir != "" {
+		installed, running = tunservice.Probe(a.coreDir)
+	} else if a != nil && a.tunReady != nil {
+		installed = a.tunReady()
+		running = installed
+	}
 	mode := "process"
 	if runtime.GOOS == "linux" {
 		mode = "setcap"
@@ -38,9 +44,6 @@ func (a *appRuntime) tunStatus() map[string]any {
 		mode = "launchd"
 	} else if runtime.GOOS == "windows" {
 		mode = "service"
-	}
-	if installed {
-		running = a.tunReady()
 	}
 	stack := settings.TunStack
 	if stack == "" {

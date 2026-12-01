@@ -4,6 +4,8 @@ package tunservice
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -15,6 +17,15 @@ const ServiceName = "ProxyBoxTunService"
 func InstallPlan(string) (string, error) { return "service", nil }
 
 func Install(coreDir string) error {
+	if err := os.MkdirAll(coreDir, 0o755); err != nil {
+		return err
+	}
+	if err := noteOwner(coreDir); err != nil {
+		return err
+	}
+	if _, err := loadOrCreateToken(filepath.Join(coreDir, "tun-token")); err != nil {
+		return err
+	}
 	if !elevated() {
 		exe, err := os.Executable()
 		if err != nil {
@@ -22,10 +33,20 @@ func Install(coreDir string) error {
 		}
 		verb, _ := windows.UTF16PtrFromString("runas")
 		file, _ := windows.UTF16PtrFromString(exe)
-		args, _ := windows.UTF16PtrFromString("--service-install --service-core " + coreDir)
+		args, _ := windows.UTF16PtrFromString("--service-install --service-core " + quoteWindows(coreDir))
 		return windows.ShellExecute(0, verb, file, args, nil, windows.SW_HIDE)
 	}
 	return installElevated(coreDir)
+}
+
+func quoteWindows(s string) string {
+	if s == "" {
+		return `""`
+	}
+	if !strings.ContainsAny(s, " \t\"") {
+		return s
+	}
+	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
 }
 
 func installElevated(coreDir string) error {
@@ -50,7 +71,7 @@ func installElevated(coreDir string) error {
 	return s.Start()
 }
 
-func Uninstall() error {
+func Uninstall(string) error {
 	if !elevated() {
 		exe, err := os.Executable()
 		if err != nil {

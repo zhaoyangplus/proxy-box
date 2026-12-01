@@ -637,7 +637,7 @@ func runTunCommand(resident, install, uninstall bool, coreDir string) int {
 	}
 	var err error
 	if uninstall {
-		err = tunservice.Uninstall()
+		err = tunservice.Uninstall(coreDir)
 	} else if install {
 		err = tunservice.Install(coreDir)
 	}

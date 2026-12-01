@@ -18,6 +18,7 @@ import (
 	"proxy-box/internal/diagnostics"
 	"proxy-box/internal/speedtest"
 	"proxy-box/internal/sysproxy"
+	"proxy-box/internal/tunservice"
 )
 
 type coreController interface {
@@ -93,7 +94,38 @@ func newAppRuntime(hub *sseHub) *appRuntime {
 		flight:       newSubFlight(),
 	}
 	mgr.SetExitHook(a.handleCoreExit)
+	wireTun(a, mgr)
 	return a
+}
+
+func wireTun(a *appRuntime, mgr *core.Manager) {
+	mgr.SetTunController(coreDirTun{dir: a.coreDir})
+	a.tunReady = func() bool { return tunservice.Ready(a.coreDir) }
+	a.installTun = func() error { return tunservice.Install(a.coreDir) }
+	a.uninstallTun = func() error { return tunservice.Uninstall(a.coreDir) }
+}
+
+type coreDirTun struct {
+	dir string
+}
+
+func (c coreDirTun) Start(ctx context.Context, binaryPath, coreDir string, ownerPID int) error {
+	client, err := tunservice.Open(c.dir)
+	if err != nil {
+		return core.ErrTunServiceNotReady
+	}
+	if err := client.Start(ctx, binaryPath, coreDir, ownerPID); err != nil {
+		return core.ErrTunServiceNotReady
+	}
+	return nil
+}
+
+func (c coreDirTun) Stop(ctx context.Context) error {
+	client, err := tunservice.Open(c.dir)
+	if err != nil {
+		return core.ErrTunServiceNotReady
+	}
+	return client.Stop(ctx)
 }
 
 // handleCoreExit runs after mihomo exits by itself. A deliberate Stop does not call it.

@@ -7,16 +7,24 @@ import (
 	"path/filepath"
 )
 
+var errTokenMissing = errors.New("tun token missing")
+
 // RunForeground listens on 127.0.0.1 until the process is killed.
 func RunForeground(coreDir string) error {
 	if coreDir == "" {
 		return errors.New("core dir is empty")
 	}
+	if err := os.MkdirAll(coreDir, 0o755); err != nil {
+		return err
+	}
+	if err := noteOwner(coreDir); err != nil {
+		return err
+	}
 	token, err := loadOrCreateToken(filepath.Join(coreDir, "tun-token"))
 	if err != nil {
 		return err
 	}
-	srv, err := Listen(Options{Token: token, AuthorizedRoots: []string{coreDir, filepath.Dir(coreDir)}})
+	srv, err := Listen(Options{Token: token, AuthorizedRoots: DefaultRoots(coreDir), StateDir: coreDir})
 	if err != nil {
 		return err
 	}

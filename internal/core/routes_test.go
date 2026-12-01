@@ -8,6 +8,16 @@ import (
 	"proxy-box/internal/mihomo"
 )
 
+func TestBinarySHA256IsTheExtractedExecutable(t *testing.T) {
+	for _, target := range []string{"windows/amd64", "windows/arm64", "darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64"} {
+		parts := strings.Split(target, "/")
+		asset, ok := LookupAsset(parts[0], parts[1])
+		if !ok || len(asset.BinarySHA256) != 64 || strings.EqualFold(asset.BinarySHA256, asset.SHA256) {
+			t.Fatalf("%s binary hash %q archive %q", target, asset.BinarySHA256, asset.SHA256)
+		}
+	}
+}
+
 func TestAppRoutesRenderBeforeBuiltinRules(t *testing.T) {
 	rules := renderRules([]string{"cursor"}, []AppRoute{
 		{Enabled: false, Policy: "proxy", ExeName: "Skip.exe", MatchMode: "name"},

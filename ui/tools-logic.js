@@ -204,17 +204,16 @@
     var apps = filterApps(state.apps, state.query, state.filter);
     var rows = apps.map(function (app) {
       var policy = app.policy || "default";
-      var segs = POLICIES.map(function (item) {
-        var on = item[0] === policy ? " is-active" : "";
-        return '<button type="button" class="seg-btn' + on + '" data-act="policy" data-policy="' + item[0] + '" data-app="' + u.esc(app.id) + '">' + item[1] + "</button>";
-      }).join("");
+      var segs = u.segHTML("route-" + app.id, POLICIES.map(function (item) {
+        return { v: item[0], html: u.esc(item[1]) };
+      }), policy, "sm").replace("<div ", '<div data-app="' + u.esc(app.id) + '" ');
       var where = app.matchMode === "name" ? app.exeName : (app.appRoot || app.exeName || "");
       return '<div class="route-row" data-app="' + u.esc(app.id) + '">' +
         '<div class="row-main"><div class="row-title">' + u.esc(app.name || app.exeName || app.id) + "</div>" +
         '<div class="caption"><span class="run-dot' + (app.running ? "" : " off") + '"></span>' +
         (app.running ? "运行中 · " + (app.processCount || 1) + " 个进程" : "未运行") +
         " · " + u.esc(where) + "</div></div>" +
-        '<div class="seg sm">' + segs + "</div>" +
+        segs +
         '<button type="button" class="btn sm plain" data-act="remove-route" data-app="' + u.esc(app.id) + '">移除</button></div>';
     }).join("");
     return '<section class="card tun-card"><div class="tool-top"><div class="row-main"><div class="card-t">' + u.esc(modeText) + '</div>' +
@@ -230,6 +229,29 @@
       '<button type="button" class="btn sm" data-act="route-refresh">刷新进程</button>' +
       '<button type="button" class="btn sm" data-act="route-add">添加应用</button></div>' +
       '<div class="list">' + (rows || '<p class="caption">没有匹配的应用</p>') + "</div></section>";
+  }
+
+  function routingSignature(state) {
+    state = state || {};
+    var tun = state.tun || {};
+    var apps = (state.apps || []).map(function (app) {
+      return [app && app.id, app && app.name, app && app.exeName, app && app.appRoot, app && app.matchMode, app && app.policy, app && app.enabled ? 1 : 0, app && app.running ? 1 : 0, app && app.processCount || 0].join("\u0001");
+    }).join("\u0002");
+    return [state.query || "", state.filter || "all", tun.enabled ? 1 : 0, tun.serviceInstalled ? 1 : 0, tun.serviceRunning ? 1 : 0, tun.stack || "", tun.message || "", apps].join("\u0003");
+  }
+
+  function routePayload(app, policy) {
+    app = app || {};
+    var mode = app.matchMode || (app.appRoot ? "dir" : "name");
+    return {
+      id: app.id || "",
+      name: app.name || "",
+      exeName: app.exeName || "",
+      appRoot: app.appRoot || "",
+      matchMode: mode,
+      policy: policy,
+      enabled: policy !== "default"
+    };
   }
 
   function topbarHTML() {
@@ -250,6 +272,8 @@
     pageHTML: pageHTML,
     cardHTML: cardHTML,
     filterApps: filterApps,
+    routingSignature: routingSignature,
+    routePayload: routePayload,
     POLICIES: POLICIES,
     toolsSignature: toolsSignature,
     diffTargets: diffTargets,

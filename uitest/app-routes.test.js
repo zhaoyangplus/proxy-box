@@ -19,4 +19,15 @@ test("app route filters keep configured and running rows", function () {
   assert.match(html, /Windsurf/);
   assert.match(html, /常用 AI 工具/);
   assert.equal(html.includes("backdrop-filter"), false);
+  assert.match(html, /seg-thumb/);
+  assert.match(html, /data-v="dedicated"/);
+  var payload = T.routePayload({ id: "windsurf", name: "Windsurf", exeName: "Windsurf.exe", appRoot: "C:\\Program Files\\Windsurf", matchMode: "dir" }, "proxy");
+  assert.equal(payload.exeName, "Windsurf.exe");
+  assert.equal(payload.appRoot, "C:\\Program Files\\Windsurf");
+  assert.equal(payload.matchMode, "dir");
+  assert.equal(payload.policy, "proxy");
+  assert.equal(payload.enabled, true);
+  var sigA = T.routingSignature({ apps: apps, query: "", filter: "all", tun: { enabled: false } });
+  var sigB = T.routingSignature({ apps: apps, query: "disc", filter: "all", tun: { enabled: false } });
+  assert.notEqual(sigA, sigB);
 });

@@ -103,7 +103,7 @@ func validateBinary(binaryPath, coreDir string, roots []string, trusted []string
 
 func hashAllowed(sum string, trusted []string) bool {
 	sum = strings.ToLower(sum)
-	if asset, ok := core.LookupAsset(runtime.GOOS, runtime.GOARCH); ok && strings.EqualFold(asset.SHA256, sum) {
+	if asset, ok := core.LookupAsset(runtime.GOOS, runtime.GOARCH); ok && asset.BinarySHA256 != "" && strings.EqualFold(asset.BinarySHA256, sum) {
 		return true
 	}
 	for _, item := range trusted {

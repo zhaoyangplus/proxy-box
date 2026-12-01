@@ -27,6 +27,7 @@ type Options struct {
 	TrustedHashes   []string
 	WatchInterval   time.Duration
 	Grace           time.Duration
+	StateDir        string
 }
 
 // Server is the local TUN helper. It only starts mihomo after the checks in ValidateLaunch.
@@ -62,6 +63,12 @@ func Listen(opt Options) (*Server, error) {
 	mux.HandleFunc("/v1/stop", s.handleStop)
 	mux.HandleFunc("/v1/status", s.handleStatus)
 	s.http = &http.Server{Handler: mux}
+	if opt.StateDir != "" {
+		if err := WriteTokenFile(filepath.Join(opt.StateDir, "tun-addr"), []byte(ln.Addr().String())); err != nil {
+			_ = ln.Close()
+			return nil, err
+		}
+	}
 	go s.http.Serve(ln)
 	go s.watch()
 	return s, nil
@@ -121,9 +128,15 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "owner is not running", http.StatusForbidden)
 		return
 	}
-	cmd := exec.Command(req.BinaryPath, "-d", req.CoreDir, "-f", filepath.Join(req.CoreDir, "config.yaml"))
-	cmd.Dir = req.CoreDir
+	cmd, logf, err := commandForCore(req.BinaryPath, req.CoreDir)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
 	if err := cmd.Start(); err != nil {
+		if logf != nil {
+			_ = logf.Close()
+		}
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -136,7 +149,12 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	if old != nil && old.Process != nil {
 		_ = old.Process.Kill()
 	}
-	go func() { _ = cmd.Wait() }()
+	go func() {
+		_ = cmd.Wait()
+		if logf != nil {
+			_ = logf.Close()
+		}
+	}()
 	writeJSON(w, map[string]any{"ok": true, "pid": cmd.Process.Pid})
 }
 
