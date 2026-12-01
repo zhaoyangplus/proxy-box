@@ -662,7 +662,8 @@ test("dedicated-channel notice counts apps and escapes names", function () {
     { name: "Cursor", enabled: true, policy: "dedicated" },
     { name: "Antigravity", enabled: true, policy: "dedicated" }
   ], "ai");
-  assert.match(two, /专属通道当前作用于：Cursor、Antigravity 等 2 个应用及内置 AI 域名/);
+  assert.match(two, /专属通道当前作用于：Cursor、Antigravity 及内置 AI 域名/);
+  assert.equal(two.includes("等 2 个"), false);
   assert.match(two, /管理应用/);
 
   const hostile = "<img src=x onerror=alert(1)>";

@@ -627,7 +627,10 @@
         var label = appLabel(dedicated[n]);
         if (label) names.push(label);
       }
-      text = "专属通道当前作用于：" + names.join("、") + " 等 " + dedicated.length + " 个应用及内置 AI 域名";
+      var head = "专属通道当前作用于：" + names.join("、");
+      text = dedicated.length > 3
+        ? head + " 等 " + dedicated.length + " 个应用及内置 AI 域名"
+        : head + " 及内置 AI 域名";
     }
     return '<div class="notice" data-ch="ai">' + icon("info") + "<span>" + esc(text) + "</span>" +
       '<button type="button" class="btn sm" data-go="tools">' + esc(action) + "</button></div>";

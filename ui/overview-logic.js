@@ -135,7 +135,7 @@
     else if (selected && selected.resolvedTo && selected.resolvedTo !== selected.name) via = selected.resolvedTo;
     var metric = via && resolved ? resolved : (selected || resolved);
     if (!metric && via) metric = findNode(list, via);
-    base.name = (selected && selected.name) || selectedName || resolvedName || "未选择节点";
+    base.name = displayNodeName((selected && selected.name) || selectedName || resolvedName || "未选择节点");
     base.via = via;
     base.delay = delayOf(metric);
     base.speedLabel = speedOf(metric);
@@ -300,6 +300,14 @@
     return text;
   }
 
+  function displayNodeName(name) {
+    var text = name == null ? "" : String(name);
+    if (text === "⚡ AI-Auto") return "自动优选";
+    return text;
+  }
+
+  var EMPTY_APPS = "未配置自定义应用 · 点击按应用分流";
+
   function appsSummary(config, tun) {
     void tun;
     if (config && Array.isArray(config.appRoutes)) {
@@ -313,7 +321,7 @@
         rules += 1;
         if (policy === "dedicated") dedicated += 1;
       }
-      if (!rules) return { on: 0, total: 0, dedicated: 0, text: "未配置自定义应用 · 点击按应用分流" };
+      if (!rules) return { on: 0, total: 0, dedicated: 0, text: EMPTY_APPS };
       var text = "已配置 " + rules + " 个应用分流";
       if (dedicated > 0) text += "（含 " + dedicated + " 个专属）";
       return { on: rules, total: rules, dedicated: dedicated, text: text };
@@ -321,6 +329,7 @@
     var apps = (config && config.managedApps) || {};
     var on = 0;
     for (var n = 0; n < APP_IDS.length; n++) if (apps[APP_IDS[n]]) on += 1;
+    if (!on) return { on: 0, total: APP_IDS.length, dedicated: 0, text: EMPTY_APPS };
     return { on: on, total: APP_IDS.length, dedicated: 0, text: on + " / " + APP_IDS.length + " 个应用走专属通道" };
   }
 
@@ -440,6 +449,7 @@
     listSignature: listSignature,
     subsSignature: subsSignature,
     subsText: subsText,
+    displayNodeName: displayNodeName,
     appsSummary: appsSummary,
     cssPercent: cssPercent,
     pageHTML: pageHTML

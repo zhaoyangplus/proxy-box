@@ -418,6 +418,15 @@
     });
   }
 
+  function loadAppRoutes() {
+    if (typeof PB.api !== "function") return;
+    PB.api("GET", "/api/apps/discover").then(function (res) {
+      if (!PB.state) return;
+      PB.state.appRoutes = (res && res.apps) || [];
+      paint();
+    }).catch(function () {});
+  }
+
   var queueOverview = globalThis.PBUtil && PBUtil.coalesce
     ? PBUtil.coalesce(function () { loadNodes(); loadSubs(); })
     : function () { loadNodes(); loadSubs(); };
@@ -439,6 +448,7 @@
       paint();
       loadNodes();
       loadSubs();
+      loadAppRoutes();
       if (typeof PB.refreshSnapshot === "function") {
         PB.refreshSnapshot().then(function () { paint(); }).catch(function () {});
       }

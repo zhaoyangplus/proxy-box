@@ -78,6 +78,20 @@ test("channel tiles use the selected node and the resolved leaf", function () {
   const tile = O.channelTile("ai", list, true, 27892);
   assert.equal(tile.name, "⚡ AUTO");
   assert.equal(tile.via, "新加坡-02");
+  const dedicated = O.channelTile("ai", {
+    currentSelect: "⚡ AI-Auto",
+    resolvedNode: "SG-01",
+    nodes: [
+      { name: "⚡ AI-Auto", isAuto: true, resolvedTo: "SG-01" },
+      { name: "SG-01", delayMs: 12, untested: false }
+    ]
+  }, true, 27892);
+  assert.equal(dedicated.name, "自动优选");
+  assert.equal(dedicated.via, "SG-01");
+  const dedicatedHTML = O.pageHTML({ ai: dedicated });
+  assert.match(dedicatedHTML, /自动优选/);
+  assert.match(dedicatedHTML, /SG-01/);
+  assert.equal(dedicatedHTML.includes("⚡ AI-Auto"), false);
   assert.equal(tile.delay.kind, "value");
   assert.equal(tile.delay.label, "180");
   assert.equal(tile.delay.cls, "d-mid");
@@ -185,6 +199,9 @@ test("appsSummary counts app routes and stays safe without them", function () {
   const legacy = O.appsSummary({ managedApps: { cursor: true } });
   assert.equal(legacy.on, 1);
   assert.equal(legacy.total, 4);
+  assert.equal(O.appsSummary(null).text, "未配置自定义应用 · 点击按应用分流");
+  assert.equal(O.appsSummary({}).text, "未配置自定义应用 · 点击按应用分流");
+  assert.equal(O.appsSummary({ managedApps: { cursor: false, codex: false, antigravity: false, claude_code: false } }).text, "未配置自定义应用 · 点击按应用分流");
   const html = O.pageHTML({ apps: routed });
   assert.match(html, /应用分流/);
   assert.match(html, /#i-route/);
