@@ -140,3 +140,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags webonly -o ProxyBox .
 - Linux：`${XDG_DATA_HOME:-~/.local/share}/proxy-box/core`
 
 本机服务只监听 `127.0.0.1`。程序不会把配置或订阅内容上传到 Proxy Box 的服务器。
+
+## 友情链接
+
+- [LINUX DO](https://linux.do)
