@@ -6,13 +6,13 @@
 
 **Choose a route for each app and website on Windows, macOS and Linux.** Keep your browser on the daily channel, send your editor through a dedicated channel, or pin a single website to a particular node. Live connections show which rule and node handled each connection.
 
-[Download v3.0.3](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.3) · [Latest release](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Quick start](#quick-start) · [FAQ](#faq) · [Report an issue](https://github.com/zhaoyangplus/proxy-box/issues)
+[Download v3.0.3](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.3) · [Latest release](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux server](#linux-server) · [Quick start](#quick-start) · [FAQ](#faq) · [Report an issue](https://github.com/zhaoyangplus/proxy-box/issues)
 
 ![Overview with two independent channels, live traffic and routing controls](docs/images/overview.png)
 
 > Screenshots use sample data. Bring your own subscription. The release archives include the proxy core. Chinese labels below match the desktop interface.
 
-## Installation
+## Desktop installation
 
 Choose a **v3.0.3 archive** for your operating system and processor. All six archives include [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo). You can verify your download against [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/SHA256SUMS.txt).
 
@@ -25,6 +25,43 @@ Choose a **v3.0.3 archive** for your operating system and processor. All six arc
 - **Windows** — Extract the entire archive and run the matching `ProxyBox-windows-*.exe`. The desktop window uses WebView2. Standalone EXE downloads on the release page omit the core and may need to fetch it on first use.
 - **macOS** — Extract `ProxyBox.app` and move it to Applications. The app is ad hoc signed and has no Apple notarization. If macOS blocks the first launch, verify the source and checksum before allowing the app in System Settings → Privacy & Security.
 - **Linux** — Extract the archive, enter the extracted directory and run `./ProxyBox`. The desktop window requires WebKitGTK 4.1 and GTK 3. On Ubuntu 24.04, run `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0`. See the bundled `INSTALL.txt` for desktop shortcut instructions.
+
+## Linux server
+
+Use **Proxy Box Server** on a machine without a desktop. Both v3.0.3 server archives include mihomo. No compiler, GTK or WebKit is required.
+
+[Linux x86-64 (amd64)](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-server-linux-amd64.tar.gz) · [Linux ARM64](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-server-linux-arm64.tar.gz) · [SHA256SUMS-server.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/SHA256SUMS-server.txt)
+
+**1. Extract and start on the server**
+
+Run `uname -m`. Choose amd64 for `x86_64` or ARM64 for `aarch64`. Put the matching archive and `SHA256SUMS-server.txt` in the same directory on the server. Run the following there as an unprivileged user. For ARM64, change the first line to `arch=arm64`.
+
+```sh
+arch=amd64
+pkg="ProxyBox-server-linux-${arch}"
+sha256sum --check --ignore-missing SHA256SUMS-server.txt &&
+  tar -xzf "$pkg.tar.gz" &&
+  cd "$pkg" &&
+  ./ProxyBox-server
+```
+
+Leave this terminal open. The first launch generates an administrator password. By default the server listens only on `127.0.0.1:8787`.
+
+**2. Connect from your computer**
+
+Open a second terminal on your computer. Replace `user@server` with your SSH username and server address. This opens a remote shell and forwards the management port without exposing port 8787 to the internet.
+
+```sh
+ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@server
+```
+
+In the new SSH session, run `cat ~/.proxy-box/server-password` to read the administrator password. Keep the session open. Visit [http://127.0.0.1:8787](http://127.0.0.1:8787) in your local browser and sign in.
+
+**3. Add a subscription and start the core**
+
+Add and refresh your subscription in 订阅管理, then start the core in 总览. The dashboard manages traffic on the server. The SSH tunnel forwards only the management page. Closing the browser leaves the server running. Press `Ctrl+C` in the first terminal to stop it.
+
+[Deployment and troubleshooting](docs/server.md#english) · [systemd user service](docs/server.md#systemd-用户服务) · [HTTPS and reverse proxy examples](docs/server.md#https-访问)
 
 ## Quick start
 

@@ -6,13 +6,13 @@
 
 **在 Windows、macOS 和 Linux 上，为不同应用和网站选择各自的网络出口。** 浏览器走日常代理，开发工具走专属通道，某个网站还可以固定使用一个节点。打开实时连接，就能看到每条连接命中了哪条规则。
 
-[下载 v3.0.3](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.3) · [最新版本](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [快速开始](#快速开始) · [常见问题](#常见问题) · [反馈问题](https://github.com/zhaoyangplus/proxy-box/issues)
+[下载 v3.0.3](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.3) · [最新版本](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux 服务器版](#linux-服务器版) · [快速开始](#快速开始) · [常见问题](#常见问题) · [反馈问题](https://github.com/zhaoyangplus/proxy-box/issues)
 
 ![总览中的双通道节点、实时流量曲线和路由模式](docs/images/overview.png)
 
 > 截图使用演示数据。Proxy Box 自带代理内核，节点和订阅需自行准备。
 
-## 下载安装
+## 桌面版下载安装
 
 按系统和处理器选择 **v3.0.3 压缩包**。六个压缩包都包含 [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo)，无需另装代理客户端。下载后可对照 [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/SHA256SUMS.txt) 校验。
 
@@ -25,6 +25,43 @@
 - **Windows** 解压整个目录，运行对应架构的 `ProxyBox-windows-*.exe`。桌面窗口使用 WebView2。发布页单独列出的 EXE 不含内核，首次使用时可能需要联网下载。
 - **macOS** 解压后将 `ProxyBox.app` 移到「应用程序」。应用使用临时签名，未经 Apple 公证。若首次打开受阻，请先核实下载来源和校验值，再到「系统设置 → 隐私与安全性」允许打开。
 - **Linux** 解压并进入程序目录，运行 `./ProxyBox`。桌面窗口依赖 WebKitGTK 4.1 和 GTK 3。在 Ubuntu 24.04 上可用 `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0` 安装。桌面快捷方式的配置见包内 `INSTALL.txt`。
+
+## Linux 服务器版
+
+服务器没有图形桌面时，使用 **Proxy Box Server**。两个 v3.0.3 服务器包均已内置 mihomo，无需编译或安装 GTK、WebKit。
+
+[Linux x86-64 (amd64)](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-server-linux-amd64.tar.gz) · [Linux ARM64](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-server-linux-arm64.tar.gz) · [SHA256SUMS-server.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/SHA256SUMS-server.txt)
+
+**1. 在服务器上解压并启动**
+
+运行 `uname -m` 查看架构。`x86_64` 选 amd64，`aarch64` 选 ARM64。把对应压缩包和 `SHA256SUMS-server.txt` 放到服务器的同一目录，在该目录用普通用户运行以下命令。ARM64 用户将第一行改为 `arch=arm64`。
+
+```sh
+arch=amd64
+pkg="ProxyBox-server-linux-${arch}"
+sha256sum --check --ignore-missing SHA256SUMS-server.txt &&
+  tar -xzf "$pkg.tar.gz" &&
+  cd "$pkg" &&
+  ./ProxyBox-server
+```
+
+保留这个终端。首次启动会生成管理密码，默认只监听服务器的 `127.0.0.1:8787`。
+
+**2. 在自己的电脑上连接**
+
+另开一个终端，将 `user@server` 换成你的 SSH 用户名和服务器地址。此命令同时登录服务器并建立端口转发，无需对公网开放 8787 端口。
+
+```sh
+ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@server
+```
+
+登录成功后，在这个 SSH 会话中运行 `cat ~/.proxy-box/server-password` 查看管理密码。保持连接，在自己电脑的浏览器打开 [http://127.0.0.1:8787](http://127.0.0.1:8787)，输入密码登录。
+
+**3. 添加订阅并启动内核**
+
+在「订阅管理」添加并更新订阅，然后在「总览」启动内核。这里管理的是服务器上的流量，SSH 隧道只转发管理页面。关闭浏览器不会停止服务，在第一个终端按 `Ctrl+C` 可停止服务。
+
+[长期运行与 systemd 配置](docs/server.md#systemd-用户服务) · [HTTPS 与反向代理](docs/server.md#https-访问) · [密码与登录排查](docs/server.md#密码与服务管理)
 
 ## 快速开始
 
