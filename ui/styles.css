@@ -528,8 +528,14 @@ input[type=number]::-webkit-inner-spin-button { opacity: .5; }
 .tun-hero.on .tun-orb { color: #fff; background: radial-gradient(circle at 30% 25%, #74e8a0, #1f9d55 72%); box-shadow: 0 8px 20px -4px rgba(34, 166, 89, .46), inset 0 1px 0 rgba(255, 255, 255, .45); }
 .tun-info { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 4px; }
 .tun-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tun-desc { line-height: 1.45; }
-.tun-acts { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; }
+.tun-desc { line-height: 1.55; }
+.tun-acts { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto; flex-wrap: wrap; max-width: 100%; }
+.route-explainer {
+  flex: 1 0 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px;
+  padding-top: 12px; border-top: 1px solid var(--sep); font-size: 13px; line-height: 1.6;
+}
+.route-explainer span { flex: 1 1 300px; }
+.route-explainer .btn { color: var(--blue-text); margin-left: auto; }
 .route-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .route-bar .search { max-width: 320px; }
 .route-list { border-radius: var(--radius); }

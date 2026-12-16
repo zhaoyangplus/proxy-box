@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
 	"proxy-box/internal/web"
 )
@@ -105,6 +106,9 @@ func startFailure(err error) string {
 	}
 	if errors.Is(err, context.Canceled) {
 		return "已取消启动内核"
+	}
+	if errors.Is(err, configstore.ErrSubscriptionsLocked) {
+		return err.Error()
 	}
 	msg := publicErr(err)
 	if strings.Contains(msg, "端口") {

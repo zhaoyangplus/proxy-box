@@ -19,6 +19,41 @@ import (
 
 const oldBody = "OLD-PROVIDER"
 
+func TestMain(m *testing.M) {
+	// Cache writes consult the active vault. Keep these tests independent
+	// of any password-protected subscriptions on the developer's machine.
+	dir, err := os.MkdirTemp("", "proxy-box-subscription-test-")
+	if err != nil {
+		panic(err)
+	}
+	configstore.SetBaseDir(dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+func TestUpdateWithProtectedBase64Provider(t *testing.T) {
+	configDir, err := configstore.BaseDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	configstore.SetBaseDir(t.TempDir())
+	t.Cleanup(func() { configstore.SetBaseDir(configDir) })
+	if err := configstore.ChangeSubscriptionProtection("enable", "sample-test-password", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	_, canonical := uriFixture(t)
+	_, path, _ := runUpdate(t, http.StatusOK, "", "", canonical, nil)
+	raw, err := os.ReadFile(path)
+	if err != nil || bytes.Contains(raw, canonical) {
+		t.Fatal("unprotected URI cache")
+	}
+	plain, err := configstore.ReadProvider(path)
+	if err != nil || !bytes.Equal(plain, canonical) {
+		t.Fatalf("URI cache did not round-trip: %v", err)
+	}
+}
+
 func TestUpdateSingleLineBase64(t *testing.T) {
 	text, canonical := uriFixture(t)
 	usage := &configstore.SubUsage{Upload: 1, Download: 2, Total: 9, Expire: 8}

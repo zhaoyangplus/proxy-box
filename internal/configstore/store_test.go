@@ -122,6 +122,9 @@ func TestLoadCoreSettingsCreatesStableSecret(t *testing.T) {
 	if second.Secret != first.Secret {
 		t.Fatalf("secret changed %q -> %q", first.Secret, second.Secret)
 	}
+	if second.MixedPort != first.MixedPort || second.ControllerPort != first.ControllerPort || second.AIDedicatedPort != first.AIDedicatedPort || second.SpeedTestPort != first.SpeedTestPort {
+		t.Fatalf("ports changed %+v -> %+v", first, second)
+	}
 
 	raw, err := os.ReadFile(filepath.Join(dirA, "core.json"))
 	if err != nil {

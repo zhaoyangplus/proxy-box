@@ -32,7 +32,26 @@ button.chain-heading { cursor: pointer; }
 .chain-hop small { display: block; color: var(--hop-color); font-size: 11px; margin-bottom: 4px; }
 .chain-hop strong { display: block; font-size: 14px; }
 button.chain-hop { cursor: pointer; }
-button.chain-hop:hover, .chain-hop.focus { border-color: var(--hop-color); }
+button.chain-hop:not(:disabled):hover, .chain-hop.focus { border-color: var(--hop-color); }
+.chain-editor .chain-flow { align-items: stretch; }
+.chain-editor .chain-edge { align-content: center; }
+.chain-editor .chain-hop {
+  display: var(--hop-layout, flex); flex-direction: column; justify-content: center;
+  grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px;
+}
+.chain-editor .chain-hop.bad { border-color: var(--red-text); }
+.chain-hop-meta, .chain-chooser-head, .chain-change, .chain-hop [data-delay] {
+  display: flex; align-items: center; gap: 4px;
+}
+.chain-hop-meta {
+  grid-area: 1 / 2 / 3 / 3; justify-content: space-between; margin-top: 6px; flex-wrap: wrap; color: var(--label-2);
+  font-size: 11.5px; line-height: 1.4; font-variant-numeric: tabular-nums;
+}
+.chain-editor [data-delay] .metric { font-size: inherit; font-weight: 600; }
+.chain-change { color: var(--hop-color); font-weight: 600; }
+.chain-chooser-head { justify-content: space-between; }
+#chainDetails, #hopReplacement { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0,1fr); }
+#replaceFailed { margin-top: 6px; color: var(--tint-text); }
 .chain-actions { flex-wrap: wrap; }
 .chain-actions > div { margin-right: auto; font-size: 12px; }
 .chain-actions:has(.chain-result,.row-err) > div { flex: 1 1 175px; }
@@ -85,12 +104,14 @@ button.chain-hop:hover, .chain-hop.focus { border-color: var(--hop-color); }
 @container (max-width: 510px) {
   .chain-flow:has(.chain-hop:nth-child(7)) { flex-direction: column; gap: 2px; }
   .chain-flow:has(.chain-hop:nth-child(7)) .chain-hop { width: 100%; }
-  .chain-flow:has(.chain-hop:nth-child(7)) .chain-arrow { transform: rotate(90deg); }
+  .chain-flow:has(.chain-hop:nth-child(7)) .chain-arrow { align-self: center; transform: rotate(90deg); }
+  .chain-flow:has(.chain-hop:nth-child(7)) { --hop-layout: grid; }
+  .chain-flow:has(.chain-hop:nth-child(7)) .chain-edge { display: flex; justify-content: center; }
   .chain-edge { font-size: 10px; }
 }
 @container (max-width: 365px) {
-  .chain-flow { flex-direction: column; gap: 2px; }
+  .chain-flow { flex-direction: column; gap: 2px; --hop-layout: grid; }
   .chain-flow .chain-hop { width: 100%; }
-  .chain-flow .chain-arrow { transform: rotate(90deg); }
-  .chain-edge { display:flex; }
+  .chain-flow .chain-arrow { align-self: center; transform: rotate(90deg); }
+  .chain-edge { display: flex; justify-content: center; }
 }

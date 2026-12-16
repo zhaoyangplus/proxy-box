@@ -21,6 +21,19 @@ func TestBinarySHA256IsTheExtractedExecutable(t *testing.T) {
 	}
 }
 
+func TestSharedRootCannotRenderDirectoryRule(t *testing.T) {
+	for _, root := range []string{`C:\Users\review`, `D:\USERS\Review\AppData\Roaming`, `C:\`, `\\server\share`, "/home/review"} {
+		app := AppRoute{Enabled: true, MatchMode: "dir", AppRoot: root, ExeName: "Editor.exe", Policy: "proxy"}
+		if rule, ok := appRouteRule(app, nil); !ok || rule != "PROCESS-NAME,Editor.exe,PROXY" {
+			t.Errorf("root %q: %q", root, rule)
+		}
+		app.ExeName = ""
+		if rule, ok := appRouteRule(app, nil); ok {
+			t.Errorf("unsafe root %q: %q", root, rule)
+		}
+	}
+}
+
 func TestAppRoutesRenderBeforeBuiltinRules(t *testing.T) {
 	rules := renderRules([]string{"cursor"}, []AppRoute{
 		{Enabled: false, Policy: "proxy", ExeName: "Skip.exe", MatchMode: "name"},

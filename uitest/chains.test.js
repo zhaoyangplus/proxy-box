@@ -9,6 +9,40 @@ const T = require("../ui/features/routing/logic.js");
 const first = { provider: "east", node: "香港 01", udp: false };
 const exit = { provider: "west", node: "美国 02", udp: true };
 
+test("chain latency follows the selected target across replacements and deduplicates pending probes", async () => {
+  const a = { ...first }, b = { ...first, provider: "west" };
+  const probes = [];
+  function api(method, path, body) {
+    assert.equal(method, "POST");
+    assert.equal(path, "/api/nodes/test");
+    return new Promise(resolve => probes.push({body, resolve}));
+  }
+  const pending = L.measure(a, api);
+  assert.equal(a.measuring, true);
+  await L.measure(a, api);
+  const replacement = L.measure(b, api);
+  assert.deepEqual(probes.map(p => p.body.provider), ["east", "west"]);
+  assert.equal(probes[1].body.nodeName, first.node);
+  probes[1].resolve({delayMs: 64});
+  await replacement;
+  probes[0].resolve({delayMs: 0});
+  await pending;
+  assert.equal(a.delayError, "未连通");
+  assert.equal(b.delayMs, 64);
+  assert.equal(b.measuring, false);
+  assert.deepEqual(L.payload({name:"测试", hops:[b, exit], udpMode:"auto"}).hops[0], {provider:"west",node:first.node});
+});
+
+test("a failed node probe can be retried without carrying its old delay forward", async () => {
+  const node = { ...exit, delayMs: 128 };
+  await L.measure(node, async () => { throw new Error("offline"); });
+  assert.equal(node.delayMs, 0);
+  assert.equal(node.delayError, "检测失败");
+  await L.measure(node, async () => ({delayMs: 79}));
+  assert.equal(node.delayMs, 79);
+  assert.equal(node.delayError, "");
+});
+
 test("chain picker blocks duplicates and cycles but permits same names on distinct providers", function () {
   assert.match(L.unavailable([first, null], 1, first, "auto"), /入口/);
   assert.match(L.problem([first, exit, first], "auto"), /已用作/);

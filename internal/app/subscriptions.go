@@ -39,18 +39,31 @@ func (a *appRuntime) commitSubEdit(ctx context.Context, old, next configstore.Su
 		next.NodeCount, next.Usage, next.UpdatedAt, next.LastError = cur.NodeCount, cur.Usage, cur.UpdatedAt, cur.LastError
 	}
 	subs[idx] = next
-	err = configstore.SaveSubscriptions(subs)
-	if err == nil {
-		err = a.reloadLive(ctx, nil)
-		if err != nil {
-			subs[idx] = cur
-			err = errors.Join(err, configstore.SaveSubscriptions(subs))
+	if err = configstore.SaveSubscriptions(subs); err != nil {
+		if undo != nil {
+			err = errors.Join(err, undo())
 		}
+		return cur, err
 	}
-	if err != nil && undo != nil {
-		err = errors.Join(err, undo())
+	if err = a.reloadLive(ctx, nil); err != nil {
+		subs[idx] = cur
+		return cur, errors.Join(err, a.restoreSubscriptions(ctx, subs, undo))
 	}
-	return next, err
+	return next, nil
+}
+
+// A timeout can arrive after the controller accepted the new data. Restore
+// the old files first, then reapply them even if the HTTP request was canceled.
+// Caller holds opMu.
+func (a *appRuntime) restoreSubscriptions(ctx context.Context, before []configstore.Subscription, undo func() error) error {
+	var rollbackErr error
+	if undo != nil {
+		rollbackErr = undo()
+	}
+	if err := errors.Join(rollbackErr, configstore.SaveSubscriptions(before)); err != nil {
+		return err
+	}
+	return a.reapplyLive(ctx)
 }
 
 // Caller holds opMu and passes the ID validated by subscription.Fetch.
@@ -61,7 +74,7 @@ func (a *appRuntime) replaceProvider(id string, data []byte) (func() error, erro
 	if err != nil && !missing {
 		return nil, err
 	}
-	if err := configstore.WriteAtomic(path, data); err != nil {
+	if err := configstore.WriteProvider(path, data); err != nil {
 		return nil, err
 	}
 	return func() error {
@@ -72,43 +85,107 @@ func (a *appRuntime) replaceProvider(id string, data []byte) (func() error, erro
 	}, nil
 }
 
-// updateSubscription downloads one subscription, writes its provider file, and stores the node count.
-// A download failure is saved on LastError and returned. A save failure is a subPersistError.
-// Only the result fields are written back. A subscription deleted during the download stays deleted.
+type subDownload struct {
+	sub     configstore.Subscription
+	result  subscription.UpdateResult
+	data    []byte
+	err     error
+	skipped bool
+}
+
+func (a *appRuntime) fetchSubscription(ctx context.Context, sub configstore.Subscription) *subDownload {
+	res, data, err := subscription.Fetch(ctx, sub, a.candidateProxies())
+	return &subDownload{sub: sub, result: res, data: data, err: safeSubscriptionError(err)}
+}
+
 func (a *appRuntime) updateSubscription(ctx context.Context, sub configstore.Subscription) (configstore.Subscription, error) {
-	res, data, fetchErr := subscription.Fetch(ctx, sub, a.candidateProxies())
+	d := a.fetchSubscription(ctx, sub)
+	if err := a.publishDownloads(ctx, []*subDownload{d}); err != nil {
+		return d.sub, err
+	}
+	return d.sub, d.err
+}
+
+// Network I/O precedes opMu. Once acquired, publish all successful downloads
+// with one reload, preserving edits made while the downloads were in flight.
+func (a *appRuntime) publishDownloads(ctx context.Context, downloads []*subDownload) error {
 	a.opMu.Lock()
-	defer a.opMu.Unlock()
+	reloaded, err := a.commitDownloads(ctx, downloads)
+	a.opMu.Unlock()
+	if reloaded {
+		a.noteProviderCounts(ctx)
+	}
+	return err
+}
+
+func (a *appRuntime) commitDownloads(ctx context.Context, downloads []*subDownload) (bool, error) {
 	subs, err := configstore.LoadSubscriptions()
 	if err != nil {
-		return sub, &subPersistError{err: err}
+		return false, err
 	}
-	idx := subIndex(subs, sub.ID)
-	if idx < 0 {
-		return sub, fetchErr
-	}
-	cur := subs[idx]
-	if cur.URL != sub.URL || cur.UserAgent != sub.UserAgent {
-		cur.LastError = "订阅地址或请求参数已变更，已丢弃旧下载"
-		return cur, errors.New(cur.LastError)
-	}
-	var undo func() error
-	if fetchErr == nil {
-		undo, err = a.replaceProvider(sub.ID, data)
-		if err != nil {
-			return cur, &subPersistError{err: err}
+	before := append([]configstore.Subscription(nil), subs...)
+	var undos []func() error
+	rollback := func() error {
+		var cause error
+		for i := len(undos) - 1; i >= 0; i-- {
+			cause = errors.Join(cause, undos[i]())
 		}
-		cur.NodeCount, cur.Usage, cur.UpdatedAt = res.NodeCount, res.Usage, time.Now()
+		return cause
 	}
-	cur.LastError = publicErr(fetchErr)
-	subs[idx] = cur
+	var changed []int
+	dirty := false
+	for _, d := range downloads {
+		idx := subIndex(subs, d.sub.ID)
+		if idx < 0 {
+			d.skipped = true
+			continue
+		}
+		if d.skipped {
+			continue
+		}
+		cur := &subs[idx]
+		if cur.URL != d.sub.URL || cur.UserAgent != d.sub.UserAgent {
+			d.err = errors.New("订阅地址或请求参数已变更，已丢弃旧下载")
+			d.sub = *cur
+			continue
+		}
+		dirty = true
+		if d.err == nil {
+			undo, err := a.replaceProvider(cur.ID, d.data)
+			d.data = nil
+			if err != nil {
+				return false, errors.Join(err, rollback())
+			}
+			undos = append(undos, undo)
+			changed = append(changed, idx)
+			cur.NodeCount, cur.Usage, cur.UpdatedAt = d.result.NodeCount, d.result.Usage, time.Now()
+		} else {
+			before[idx].LastError = publicErr(d.err)
+		}
+		cur.LastError = publicErr(d.err)
+		d.sub = *cur
+	}
+	if !dirty {
+		return false, nil
+	}
 	if err := configstore.SaveSubscriptions(subs); err != nil {
-		if undo != nil {
-			err = errors.Join(err, undo())
-		}
-		return cur, &subPersistError{err: err}
+		return false, errors.Join(err, rollback())
 	}
-	return cur, fetchErr
+	if len(changed) == 0 {
+		return false, nil
+	}
+	if err := a.reloadLive(ctx, nil); err != nil {
+		for _, i := range changed {
+			before[i].LastError = "内核重载失败，未应用本次更新"
+		}
+		for _, d := range downloads {
+			if idx := subIndex(before, d.sub.ID); idx >= 0 {
+				d.sub = before[idx]
+			}
+		}
+		return false, errors.Join(err, a.restoreSubscriptions(ctx, before, rollback))
+	}
+	return true, nil
 }
 
 // reloadSubs hot-reloads the running core from the saved subscriptions and returns the stored list.

@@ -17,6 +17,7 @@ func (a *appRuntime) noteProviderCounts(ctx context.Context) {
 	if a == nil || a.core == nil || !a.core.Status().Running {
 		return
 	}
+	epoch := a.routingEpoch.Load()
 	st := a.core.Status()
 	settings, err := configstore.LoadCoreSettings()
 	if err != nil {
@@ -28,6 +29,9 @@ func (a *appRuntime) noteProviderCounts(ctx context.Context) {
 	}
 	a.opMu.Lock()
 	defer a.opMu.Unlock()
+	if epoch != a.routingEpoch.Load() || !a.core.Status().Running {
+		return
+	}
 	subs, err := configstore.LoadSubscriptions()
 	if err != nil {
 		return

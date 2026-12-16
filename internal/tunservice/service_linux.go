@@ -3,12 +3,36 @@
 package tunservice
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 )
+
+const systemdUnitName = "proxybox-tun.service"
+
+func serviceStatus(ctx context.Context) Status {
+	st := Status{Mode: "systemd"}
+	out, err := exec.CommandContext(ctx, "systemctl", "show", systemdUnitName, "--property=LoadState,ActiveState").Output()
+	if err == nil {
+		state := string(out)
+		st.Known = strings.Contains(state, "LoadState=")
+		st.Installed = st.Known && !strings.Contains(state, "LoadState=not-found")
+		st.Running = strings.Contains(state, "ActiveState=active")
+	} else {
+		_, err = os.Stat(filepath.Join("/etc/systemd/system", systemdUnitName))
+		st.Installed = err == nil
+		st.Known = os.IsNotExist(err)
+	}
+	if !st.Installed {
+		if mode, err := InstallPlan(""); err == nil {
+			st.Mode = mode
+		}
+	}
+	return st
+}
 
 func InstallPlan(coreDir string) (string, error) {
 	if _, err := exec.LookPath("setcap"); err == nil {
@@ -52,14 +76,14 @@ func Install(coreDir string) error {
 	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
 		return err
 	}
-	unit := "/etc/systemd/system/proxybox-tun.service"
+	unit := filepath.Join("/etc/systemd/system", systemdUnitName)
 	if err := exec.Command("pkexec", "cp", tmp, unit).Run(); err != nil {
 		return err
 	}
 	if err := exec.Command("pkexec", "systemctl", "daemon-reload").Run(); err != nil {
 		return err
 	}
-	return exec.Command("pkexec", "systemctl", "enable", "--now", "proxybox-tun.service").Run()
+	return exec.Command("pkexec", "systemctl", "enable", "--now", systemdUnitName).Run()
 }
 
 func systemdQuote(s string) string {
@@ -70,8 +94,8 @@ func Uninstall(coreDir string) error {
 	if bin, err := locateMihomo(coreDir); err == nil {
 		_ = exec.Command("pkexec", "setcap", "-r", bin).Run()
 	}
-	_ = exec.Command("pkexec", "systemctl", "disable", "--now", "proxybox-tun.service").Run()
-	_ = exec.Command("pkexec", "rm", "-f", "/etc/systemd/system/proxybox-tun.service", "/run/proxybox-tun.sock").Run()
+	_ = exec.Command("pkexec", "systemctl", "disable", "--now", systemdUnitName).Run()
+	_ = exec.Command("pkexec", "rm", "-f", filepath.Join("/etc/systemd/system", systemdUnitName), filepath.Join("/run", "proxybox-tun.sock")).Run()
 	return exec.Command("pkexec", "systemctl", "daemon-reload").Run()
 }
 

@@ -8,10 +8,64 @@ import (
 	"strings"
 	"testing"
 
+	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
 	"proxy-box/internal/detector"
 	"proxy-box/internal/mihomo"
 )
+
+func TestChainNodeDelayUsesSelectedSubscription(t *testing.T) {
+	useTempConfig(t)
+	const probeURL = "https://example.test/check"
+	if err := configstore.UpdateConfig(func(cfg *configstore.AppConfig) error {
+		cfg.DelayTestURL = probeURL
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Query().Get("url") != probeURL {
+			t.Errorf("unexpected probe: %s %s", r.Method, r.URL)
+		}
+		switch r.URL.Path {
+		case "/providers/proxies/west/[West] 美国 01/healthcheck":
+			io.WriteString(w, `{"delay":73}`)
+		case "/providers/proxies/east/美国 01/healthcheck":
+			io.WriteString(w, `{"delay":45}`)
+		default:
+			t.Errorf("unexpected provider or node %q", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	rt := &appRuntime{core: &fakeCore{running: true, ports: core.Ports{Controller: mustPort(t, srv.URL)}}}
+	subs := []configstore.Subscription{{ID: "east", Name: "East", Enabled: true}, {ID: "west", Name: "West", Enabled: true}}
+	for _, tc := range []struct {
+		provider    string
+		westEnabled bool
+		want        int
+	}{
+		{"west", true, 73},
+		{"east", false, 45},
+		{"west", false, 0},
+	} {
+		subs[1].Enabled = tc.westEnabled
+		if err := configstore.SaveSubscriptions(subs); err != nil {
+			t.Fatal(err)
+		}
+		rec := postJSON(rt.handleNodesTest, `{"nodeName":"美国 01","provider":"`+tc.provider+`"}`)
+		if tc.want == 0 {
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("disabled subscription: %s", rec.Body)
+			}
+			continue
+		}
+		var got nodeDelayResponse
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.DelayMs != tc.want || got.NodeName != "美国 01" {
+			t.Fatalf("probe %s: %s", tc.provider, rec.Body)
+		}
+	}
+}
 
 func TestGlobalFollowsProxySelection(t *testing.T) {
 	useTempConfig(t)

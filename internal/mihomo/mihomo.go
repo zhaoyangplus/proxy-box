@@ -327,6 +327,13 @@ func (c *Client) TestNodeDelay(nodeName string) int {
 	return c.testSingleNodeDelay(ctx, strings.TrimSpace(nodeName), singleNodeDelayMs)
 }
 
+// TestProviderNodeDelay probes an exact subscription member without changing selectors.
+func (c *Client) TestProviderNodeDelay(ctx context.Context, provider, name string) int {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	return c.testProviderNodeDelay(ctx, provider, name, singleNodeDelayMs)
+}
+
 // TestGroupPath probes a fixed selector without modifying the active channels.
 func (c *Client) TestGroupPath(ctx context.Context, name string) int {
 	return c.testSingleNodeDelay(ctx, name, singleNodeDelayMs)
@@ -368,6 +375,21 @@ func decodeDelay(data []byte) int {
 		return 0
 	}
 	return res.Delay
+}
+
+// TunActive reads the running core's TUN listener, independent of the saved preference.
+func (c *Client) TunActive(ctx context.Context) (bool, error) {
+	data, status, err := c.doRequest(ctx, http.MethodGet, "/configs", nil)
+	if err != nil {
+		return false, err
+	}
+	var config struct {
+		Tun struct{ Enable *bool }
+	}
+	if status != http.StatusOK || json.Unmarshal(data, &config) != nil || config.Tun.Enable == nil {
+		return false, fmt.Errorf("无法读取当前 TUN 状态")
+	}
+	return *config.Tun.Enable, nil
 }
 
 // ReloadConfig triggers a mihomo hot-reload through the HTTP controller.

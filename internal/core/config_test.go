@@ -109,6 +109,41 @@ func TestRenderEnabledAppRules(t *testing.T) {
 	}
 }
 
+func TestRenderTUNDNSModeAndSelectionPersistence(t *testing.T) {
+	storeSelected := false
+	cases := []struct {
+		name          string
+		dnsMode       string
+		storeSelected *bool
+		wantMode      string
+		wantStore     bool
+	}{
+		{name: "defaults", wantMode: "fake-ip", wantStore: true},
+		{name: "explicit redir-host", dnsMode: " REDIR-HOST ", storeSelected: &storeSelected, wantMode: "redir-host"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := Render(ConfigParams{TunEnabled: true, DNSMode: tc.dnsMode, StoreSelected: tc.storeSelected}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := parseDoc(t, raw)
+			if !doc.DNS.Enable || doc.DNS.Mode != tc.wantMode || doc.Profile.StoreSelected != tc.wantStore {
+				t.Fatalf("unexpected DNS or profile settings: %+v %+v", doc.DNS, doc.Profile)
+			}
+			if hasRange := doc.DNS.FakeIPRange != ""; hasRange != (tc.wantMode == "fake-ip") {
+				t.Fatalf("unexpected fake-ip range %q", doc.DNS.FakeIPRange)
+			}
+			if hasFilter := len(doc.DNS.FakeIPFilter) > 0; hasFilter != (tc.wantMode == "fake-ip") {
+				t.Fatalf("unexpected fake-ip filter %v", doc.DNS.FakeIPFilter)
+			}
+		})
+	}
+	if _, err := Render(ConfigParams{TunEnabled: true, DNSMode: "unsupported"}, nil); err == nil {
+		t.Fatal("accepted unsupported DNS mode")
+	}
+}
+
 func TestRenderRejectsBadInput(t *testing.T) {
 	if _, err := Render(ConfigParams{Mode: "auto"}, nil); err == nil {
 		t.Fatal("expected bad mode")
@@ -285,7 +320,10 @@ type rendered struct {
 	KeepAliveInterval int    `yaml:"keep-alive-interval"`
 	Secret            string `yaml:"secret"`
 	DNS               struct {
-		Enable bool `yaml:"enable"`
+		Enable       bool     `yaml:"enable"`
+		Mode         string   `yaml:"enhanced-mode"`
+		FakeIPRange  string   `yaml:"fake-ip-range"`
+		FakeIPFilter []string `yaml:"fake-ip-filter"`
 	} `yaml:"dns"`
 	Profile struct {
 		StoreSelected bool `yaml:"store-selected"`

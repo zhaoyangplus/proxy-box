@@ -165,7 +165,7 @@ test("app routing page updates policy, badge, and TUN toggle in place", async fu
         return Promise.resolve({ ok: true });
       }
       if (url === "/api/tun/set") {
-        tun = Object.assign({}, tun, { enabled: !!body.enabled });
+        tun = Object.assign({}, tun, { enabled: !!body.enabled, active: !!body.enabled });
         return Promise.resolve(Object.assign({}, tun));
       }
       return Promise.resolve({ ok: true });
@@ -212,5 +212,5 @@ test("app routing page updates policy, badge, and TUN toggle in place", async fu
   await flush();
   assert.equal(calls.some(function (c) { return c[1] === "/api/tun/set" && c[2].enabled === true; }), true);
   assert.equal(coreRefreshed, 1);
-  assert.match(root.textContent, /TUN 全协议接管/);
+  assert.match(root.textContent, /TUN 已开启/);
 });

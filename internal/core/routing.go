@@ -100,14 +100,7 @@ func (p nodePin) write(b *strings.Builder, providers []ProviderSpec) {
 		if s.ID != p.provider {
 			continue
 		}
-		name := p.node
-		if len(providers) > 1 {
-			prefix := s.Name
-			if prefix == "" {
-				prefix = s.ID
-			}
-			name = "[" + prefix + "] " + name
-		}
+		name := s.NodePrefix(len(providers)) + p.node
 		// mihomo uses a backtick to split multiple filter expressions.
 		pattern := "^" + strings.ReplaceAll(regexp.QuoteMeta(name), "\x60", "\\x60") + "$"
 		writeGroup(b, p.group(), "select", nil, []string{s.ID}, "", "")

@@ -3,13 +3,27 @@
 package tunservice
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 )
 
+const launchdPlist = "/Library/LaunchDaemons/app.proxybox.tun.plist"
+
 func InstallPlan(string) (string, error) { return "launchd", nil }
+
+func serviceStatus(ctx context.Context) Status {
+	_, err := os.Stat(launchdPlist)
+	st := Status{Mode: "launchd", Known: os.IsNotExist(err), Installed: err == nil}
+	if st.Installed {
+		out, err := exec.CommandContext(ctx, "launchctl", "print", "system/app.proxybox.tun").Output()
+		st.Known = err == nil
+		st.Running = strings.Contains(string(out), "state = running")
+	}
+	return st
+}
 
 func Install(coreDir string) error {
 	if err := os.MkdirAll(coreDir, 0o755); err != nil {
@@ -25,8 +39,7 @@ func Install(coreDir string) error {
 	if err != nil {
 		return err
 	}
-	plist := "/Library/LaunchDaemons/app.proxybox.tun.plist"
-	script := launchdInstallScript(plist, xmlEscape(exe), xmlEscape(coreDir))
+	script := launchdInstallScript(launchdPlist, xmlEscape(exe), xmlEscape(coreDir))
 	return exec.Command("osascript", "-e", "do shell script \""+escapeApple(script)+"\" with administrator privileges").Run()
 }
 

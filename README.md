@@ -143,6 +143,8 @@ v3.0.3 保留已有启动路径，应用出口统一在「智能分流」中配�
 
 配置和备份默认放在 `~/.proxy-box`。设置 `PROXYBOX_HOME` 可直接指定配置目录。分享日志前请遮盖订阅地址、密钥和个人路径。
 
+高级内核设置可在内核停止时编辑配置目录中的 `core.json`。启用 TUN 时，`"dnsMode": "redir-host"` 让 DNS 返回实际 IP 地址，缺省值为 `fake-ip`。`"storeSelected": false` 关闭 mihomo 对策略组选择的跨重启保存，缺省值为 `true`。下次启动内核时应用这些设置。 [DNS 配置](https://wiki.metacubex.one/config/dns/) · [缓存配置](https://wiki.metacubex.one/en/config/general/#cache)
+
 | 系统 | 内核与地理数据 |
 | --- | --- |
 | Windows | `%LOCALAPPDATA%\ProxyBox\core` |

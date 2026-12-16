@@ -64,7 +64,29 @@
     };
   }
 
-  var api = { same, role, suggest, problem, unavailable, payload };
+  // Keep the result on the original target so moving or replacing a hop
+  // while a request is pending cannot apply its delay to a different node.
+  async function measure(target, api) {
+    if (target.measuring) return;
+    target.measuring = true;
+    target.delayError = "";
+    try {
+      var data = await api("POST", "/api/nodes/test", {
+        client: "builtin",
+        provider: target.provider,
+        nodeName: target.node
+      });
+      target.delayMs = Number(data.delayMs);
+      if (!(target.delayMs > 0)) target.delayError = "未连通";
+    } catch (err) {
+      target.delayMs = 0;
+      target.delayError = "检测失败";
+    } finally {
+      target.measuring = false;
+    }
+  }
+
+  var api = { same, role, suggest, problem, unavailable, payload, measure };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.PBChainLogic = api;
 })(globalThis);

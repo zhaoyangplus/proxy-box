@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"proxy-box/internal/configstore"
 )
 
 const readyTimeout = 5 * time.Second
@@ -24,6 +26,7 @@ var (
 	ErrTunServiceNotReady = errors.New("tun service is not ready")
 
 	controllerHTTP = &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
 			Proxy: nil,
 			DialContext: (&net.Dialer{
@@ -164,7 +167,14 @@ func (m *Manager) Start(ctx context.Context, binaryPath string, params ConfigPar
 		return Status{}, err
 	}
 	configPath := filepath.Join(m.dir, ConfigFileName)
-	if err = writeFileAtomic(configPath, []byte(body)); err != nil {
+	initial := body
+	providerKey := configstore.ProviderSecretKey()
+	if providerKey != "" {
+		// Start only the authenticated loopback controller. No proxy listener
+		// should accept traffic before the encrypted providers are loaded.
+		initial = fmt.Sprintf("external-controller: '127.0.0.1:%d'\nsecret: %s\n", ports.Controller, yamlSingle(params.Secret))
+	}
+	if err = writeFileAtomic(configPath, []byte(initial)); err != nil {
 		return Status{}, err
 	}
 	logPath := filepath.Join(m.dir, LogFileName)
@@ -216,6 +226,13 @@ func (m *Manager) Start(ctx context.Context, binaryPath string, params ConfigPar
 		defer cancel()
 	}
 	ver, waitErr := waitReady(readyCtx, ports.Controller, params.Secret)
+	if waitErr == nil && providerKey != "" {
+		waitErr = putProtectedConfig(readyCtx, params, providers, providerKey)
+		if waitErr == nil {
+			// The local detector reads ports and routing mode from this file.
+			waitErr = writeFileAtomic(configPath, []byte(body))
+		}
+	}
 	if waitErr == nil && params.FixedPorts {
 		waitErr = ports.waitListeners(readyCtx)
 	}
@@ -339,7 +356,7 @@ func (m *Manager) Stop() error {
 	return nil
 }
 
-// Reload rewrites config.yaml with the running ports and PUTs that absolute path.
+// Reload stores the keyless configuration and applies it by path or private payload.
 func (m *Manager) Reload(ctx context.Context, params ConfigParams, providers []ProviderSpec) error {
 	m.mu.Lock()
 	if m.phase != phaseRunning || (m.run == nil && !m.viaTun) {
@@ -372,7 +389,12 @@ func (m *Manager) Reload(ctx context.Context, params ConfigParams, providers []P
 	if err := writeFileAtomic(path, []byte(body)); err != nil {
 		return err
 	}
-	if err := putConfigPath(ctx, port, params.Secret, path); err != nil {
+	if key := configstore.ProviderSecretKey(); key != "" {
+		err = putProtectedConfig(ctx, params, providers, key)
+	} else {
+		err = putConfigPath(ctx, port, params.Secret, path)
+	}
+	if err != nil {
 		if missing {
 			return errors.Join(err, os.Remove(path))
 		}
@@ -502,6 +524,30 @@ func fetchVersion(ctx context.Context, endpoint, secret string) (string, error) 
 		return "", fmt.Errorf("empty version")
 	}
 	return resp.Version, nil
+}
+
+func putProtectedConfig(ctx context.Context, params ConfigParams, providers []ProviderSpec, key string) error {
+	if params.Secret == "" {
+		return errors.New("加密订阅需要本机控制接口认证")
+	}
+	body, err := renderConfig(params, providers, key)
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(map[string]string{"payload": body})
+	if err != nil {
+		return err
+	}
+	endpoint := fmt.Sprintf("http://127.0.0.1:%d/configs?force=true", params.ControllerPort)
+	_, status, err := controllerDo(ctx, http.MethodPut, endpoint, params.Secret, payload)
+	if err != nil {
+		return err
+	}
+	// The controller's parse error can echo confidential YAML.
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("内核未接受加密订阅配置 (HTTP %d)", status)
+	}
+	return nil
 }
 
 func putConfigPath(ctx context.Context, port int, secret, configPath string) error {

@@ -25,6 +25,7 @@ var apiMethods = map[string][]string{
 	"/api/core/ports":            {http.MethodPost},
 	"/api/core/mode":             {http.MethodPost, http.MethodPatch},
 	"/api/subs/update":           {http.MethodPost},
+	"/api/subs/protection":       {http.MethodPost},
 	"/api/core/bypass-cn":        {http.MethodPost},
 	"/api/core/start":            {http.MethodPost},
 	"/api/core/stop":             {http.MethodPost},

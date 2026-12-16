@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,6 +22,58 @@ import (
 	"proxy-box/internal/mihomo"
 	"proxy-box/internal/updater"
 )
+
+func TestAutoUDPTracksCurrentProviderInBothDirections(t *testing.T) {
+	useTempConfig(t)
+	var supported atomic.Bool
+	supported.Store(true)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"providers":{"a":{"proxies":[{"name":"entry","type":"Vless","udp":%t},{"name":"exit","type":"Vless","udp":true}]}}}`, supported.Load())
+	}))
+	defer srv.Close()
+	if err := configstore.SaveSubscriptions([]configstore.Subscription{{ID: "a", Enabled: true, NodeCount: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	c := clashscript.Chain{ID: "route", Name: "链路", UDPMode: "auto", AutoTCPOnly: true, Hops: []clashscript.Hop{{Provider: "a", Node: "entry"}, {Provider: "a", Node: "exit"}}}
+	if err := configstore.UpdateConfig(func(cfg *configstore.AppConfig) error { cfg.ProxyChains = []clashscript.Chain{c}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	fc := &fakeCore{mode: "rule", ports: core.Ports{Controller: mustPort(t, srv.URL)}}
+	rt := &appRuntime{core: fc, serverMode: true, proxyURLs: func() []string { return nil }, ensureBinary: func(context.Context, string, []string, core.ProgressFunc) (string, error) { return "mihomo", nil }}
+	if err := configstore.UpdateCoreSettings(func(s *configstore.CoreSettings) error { s.BypassCN = false; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := rt.startConfigured(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if fc.reloads != 1 || fc.last.Chains[0].AutoTCPOnly || mustAppConfig(t).ProxyChains[0].AutoTCPOnly {
+		t.Fatal("stale TCP restriction after restart")
+	}
+	for _, udp := range []bool{false, true, true} {
+		supported.Store(udp)
+		previous := fc.reloads
+		if err := rt.reloadLive(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		views, err := rt.listChains(t.Context())
+		if err != nil || len(views) != 1 || views[0].TCPOnly == udp || fc.last.Chains[0].AutoTCPOnly == udp || mustAppConfig(t).ProxyChains[0].AutoTCPOnly == udp || fc.reloads-previous > 2 {
+			t.Fatalf("udp=%v views=%+v reloads=%d err=%v", udp, views, fc.reloads-previous, err)
+		}
+	}
+	if fc.reloads != 6 {
+		t.Fatalf("unnecessary reloads: %d", fc.reloads)
+	}
+	targets, err := rt.routeTargets(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"off", "on", "auto"} {
+		c.UDPMode = mode
+		if v := inspectChain(c, targets); v.TCPOnly != (mode == "off") {
+			t.Fatalf("mode=%s view=%+v", mode, v)
+		}
+	}
+}
 
 func TestChainAPI(t *testing.T) {
 	useTempConfig(t)
@@ -45,6 +99,13 @@ func TestChainAPI(t *testing.T) {
 		return rec.Body.String()
 	}
 	const path = "/api/chains"
+	missing := call("POST", path+"/test", map[string]any{
+		"hops": []clashscript.Hop{{Provider: "a", Node: "Tokyo"}, {Provider: "a", Node: "gone"}},
+	}, true)
+	var failure chainResult
+	if err := json.Unmarshal([]byte(missing), &failure); err != nil || failure.OK || failure.FailedStep != 2 || !strings.Contains(failure.Message, "缺失") {
+		t.Fatalf("missing node must identify the hop to replace: %s", missing)
+	}
 	for _, names := range [][]string{{"Tokyo"}, {"Tokyo", "USA", "Tokyo"}, {"gone", "USA"}, {"USA", "Osaka"}, {"nested", "USA"}} {
 		c := clashscript.Chain{Name: "bad"}
 		for _, n := range names {
@@ -258,5 +319,67 @@ func TestLiveChainWorkflow(t *testing.T) {
 	list, err := mc.ListGroupNodes(core.ProxyGroupName, false)
 	if err != nil || list.CurrentSelect != c.Group() || list.ResolvedNode != "REJECT" {
 		t.Fatalf("missing chain must remain selected and block: %+v %v", list, err)
+	}
+}
+
+func TestLiveEncryptedChain(t *testing.T) {
+	rt, _, trace := chainFixture(t)
+	cache := filepath.Join(rt.coreDir, "providers", "demo.txt")
+	raw, err := os.ReadFile(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = []byte(strings.ReplaceAll(string(raw), "type: http,", "type: http, username: local, password: local-only-credential,"))
+	if err := configstore.WriteProvider(cache, raw); err != nil {
+		t.Fatal(err)
+	}
+	res := postJSON(rt.handleSubscriptionProtection, `{"action":"enable","password":"local-testing-password"}`)
+	if res.Code != 200 {
+		t.Fatal(res.Body.String())
+	}
+	c := clashscript.Chain{ID: "preview", Name: "加密测试", UDPMode: "auto", Hops: []clashscript.Hop{{Provider: "demo", Node: "香港 01"}, {Provider: "demo", Node: "美国 02"}}}
+	result, err := rt.probeChain(t.Context(), c, trace)
+	if err != nil || !result.OK {
+		t.Fatalf("encrypted chain: %+v %v", result, err)
+	}
+	if _, err := rt.replaceProvider("demo", raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.reloadSubs(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if nodes, err := rt.routeTargets(t.Context()); err != nil || len(nodes) != 4 {
+		t.Fatalf("encrypted reload: %d nodes, %v", len(nodes), err)
+	}
+	if err := rt.core.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := configstore.BaseDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	configstore.SetBaseDir(dir)
+	if err := configstore.ChangeSubscriptionProtection("unlock", "local-testing-password", rt.coreDir); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := configstore.LoadCoreSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	subs, err := configstore.LoadSubscriptions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.core.Start(t.Context(), os.Getenv("PROXYBOX_CHAIN_BINARY"), rt.coreParams(settings), providerSpecs(subs)); err != nil {
+		t.Fatal(err)
+	}
+	if nodes, err := rt.routeTargets(t.Context()); err != nil || len(nodes) != 4 {
+		t.Fatalf("encrypted restart: %d nodes, %v", len(nodes), err)
+	}
+	for _, path := range []string{cache, filepath.Join(rt.coreDir, core.ConfigFileName)} {
+		data, err := os.ReadFile(path)
+		if err != nil || strings.Contains(string(data), "香港 01") || strings.Contains(string(data), "local-only-credential") || strings.Contains(string(data), "AGE-SECRET-KEY-") {
+			t.Fatalf("unsafe file %s: %v", path, err)
+		}
 	}
 }

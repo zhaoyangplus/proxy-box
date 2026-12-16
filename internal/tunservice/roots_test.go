@@ -44,6 +44,10 @@ func TestListenPublishesAddress(t *testing.T) {
 	if err != nil || on {
 		t.Fatalf("running %v %v", on, err)
 	}
+	state := Inspect(dir)
+	if !state.Ready || !state.Running {
+		t.Fatalf("responsive helper without a managed core must still be ready: %+v", state)
+	}
 }
 
 func TestResolveMihomoPrefersAppDir(t *testing.T) {

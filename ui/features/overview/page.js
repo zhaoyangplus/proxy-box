@@ -233,6 +233,11 @@
     var gen = ++subsGen;
     return PB.api("GET", "/api/subs").then(function (data) {
       if (gen !== subsGen) return;
+      if (data.locked) {
+        subs = { state: "locked", text: "订阅已锁定，点击解锁" };
+        paint();
+        return;
+      }
       var raw = (data && data.subscriptions) || [];
       var sig = O.subsSignature(raw);
       if (sig === subsSig && subs && subs.state === "ok") return;
@@ -260,6 +265,7 @@
   }
 
   function startCore() {
+    if (subs && subs.state === "locked") return PB.goTab("subs");
     if (actionLock === "start") return;
     actionLock = "start";
     startPending = true;

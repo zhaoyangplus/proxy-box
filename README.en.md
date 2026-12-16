@@ -143,6 +143,8 @@ v3.0.3 keeps saved launch paths and moves per-app route choices to 智能分流.
 
 Configuration and backups default to `~/.proxy-box`. Set `PROXYBOX_HOME` to use a specific configuration directory. Remove subscription URLs, secrets and personal paths before sharing logs.
 
+For advanced core settings, stop the core and edit `core.json` in the configuration directory. With TUN enabled, `"dnsMode": "redir-host"` returns real IP addresses. The default is `fake-ip`. Set `"storeSelected": false` to keep mihomo from saving group selections across restarts. The default is `true`. The changes apply when you start the core again. [DNS configuration](https://wiki.metacubex.one/en/config/dns/) · [Cache configuration](https://wiki.metacubex.one/en/config/general/#cache)
+
 | Platform | Core and geodata directory |
 | --- | --- |
 | Windows | `%LOCALAPPDATA%\ProxyBox\core` |

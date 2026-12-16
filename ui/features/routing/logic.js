@@ -213,48 +213,87 @@
       if (!q) return true;
       return String(app.name || "").toLowerCase().indexOf(q) >= 0 ||
         String(app.exeName || "").toLowerCase().indexOf(q) >= 0 ||
+        String(app.exePath || "").toLowerCase().includes(q) ||
+        (app.executables || []).some(function (exe) { return exe.toLowerCase().includes(q); }) ||
         String(app.node || "").toLowerCase().indexOf(q) >= 0 ||
         String(app.chainName || "").toLowerCase().indexOf(q) >= 0 ||
         String(app.appRoot || "").toLowerCase().indexOf(q) >= 0;
     });
   }
 
-  function tunHeroHTML(tun, busy) {
+  function tunHeroHTML(tun, busy, core) {
     var u = util();
     tun = tun || {};
+    core = core || {};
+    var loading = tun.enabled == null && !tun.error;
+    var failed = !!tun.error || tun.ok === false;
+    var active = tun.active === true;
+    var unknown = failed || tun.activeKnown === false;
     var on = !!tun.enabled;
+    var title = loading ? "正在检测 TUN" : unknown ? "TUN 状态待确认" : active ? "TUN 已开启"
+      : on ? (tun.coreRunning === false ? "TUN 等待内核启动" : "TUN 尚未运行") : "TUN 已关闭";
+    var caps = tun.mode === "setcap";
+    var ready = tun.ready == null ? !!tun.serviceRunning : tun.ready;
     var installed = !!tun.serviceInstalled;
-    var running = !!tun.serviceRunning;
-    var stack = tun.stack || "mixed";
-    var pending = on && tun.active === false;
-    var title = pending ? "TUN 尚未运行" : (on ? "TUN 全协议接管" : "免 TUN 精准模式");
-    var pillCls = !installed ? "" : (running ? " green" : " blue");
-    var pillText = !installed ? "服务未安装" : (running ? "服务运行中" : "已授权");
-    var desc = pending ? "请确认服务已授权并启动内核，TUN 才能接管流量" : on
-      ? "虚拟网卡已接管流量（" + stack + " 协议栈），不走系统代理的应用也会按下方规则分流"
-      : (installed
-        ? "后台服务已就绪，开启后可将所有应用（含 CLI、IDE 与 UDP 流量）纳入按应用分流"
-        : "首次开启 TUN 需一次系统授权安装后台服务，此后随时开关不再重复弹窗");
-    var svcBtn = installed
-      ? '<button type="button" class="btn sm plain" data-act="tun-uninstall"' + (busy ? " disabled" : "") + ">卸载服务</button>"
-      : '<button type="button" class="btn sm" data-act="tun-install"' + (busy ? " disabled" : "") + ">安装服务</button>";
-    return '<section class="card tun-hero' + (on ? " on" : "") + '">' +
+    var service = "";
+    if (!loading && !failed) {
+      if (caps) service = ready ? "网络权限已授予" : "尚未授权";
+      else if (tun.serviceKnown === false) service = installed ? "服务已安装，状态未知" : "服务状态未知";
+      else if (installed && !tun.serviceRunning) service = "服务已安装，未运行";
+      else if (installed && !ready) service = "服务运行中，连接失败";
+      else if (ready) service = "服务运行中";
+      else service = "服务未安装";
+    }
+    var desc = active
+      ? "虚拟网卡已接管路由范围内的流量。不使用系统代理的应用也能按规则选择出口。"
+      : "只有发到本机代理端口的连接才会分流。应用忽略系统代理时，可开启 TUN 接管。";
+    if (loading) desc = "正在读取系统服务和内核状态…";
+    else if (unknown) desc = "暂时无法读取实际状态，请刷新后重试。";
+    else if (on && !active) desc = tun.coreRunning === false
+      ? "已保存开启设置。启动内核后，才能接管不使用系统代理的应用。"
+      : "已请求开启，但内核尚未启用虚拟网卡。请检查服务状态和内核。";
+    var svcBtn = "";
+    var disabled = busy || loading || failed;
+    if (failed || tun.serviceKnown === false || tun.activeKnown === false) {
+      svcBtn = '<button class="btn sm" data-act="tun-refresh">重新检测</button>';
+    }
+    if (!loading && !failed && (tun.serviceKnown !== false || installed || ready)) {
+      if (installed || ready) {
+        svcBtn += '<button class="btn sm plain" data-act="tun-uninstall"' + (busy ? " disabled" : "") + ">" +
+          (caps ? "撤销授权" : "卸载服务") + "</button>";
+      }
+      if (!ready) {
+        svcBtn += '<button class="btn sm" data-act="tun-install"' + (busy ? " disabled" : "") + ">" +
+          (caps ? "授予权限" : installed ? "修复服务" : "安装服务") + "</button>";
+      }
+    }
+    var effect = "选择「专属」后，匹配的应用连接会使用专属通道的节点。";
+    if (core.running === false) effect += "请先启动内核。";
+    else if (core.mode && core.mode !== "rule") effect += "当前模式不应用分流规则，请在总览切换到「规则分流」。";
+    else if (!active && !unknown && !loading && core.systemProxyActive === false)
+      effect += "系统代理已关闭，请在总览开启，或在应用内设置代理。";
+    return '<section class="card tun-hero' + (active ? " on" : "") + '">' +
       '<div class="tun-orb" aria-hidden="true">' + u.ic("shield", "lg") + "</div>" +
-      '<div class="tun-info">' +
-        '<div class="tun-head"><span class="card-t">' + u.esc(title) + '</span>' +
-          '<span class="pill' + pillCls + '">' + u.esc(pillText) + "</span></div>" +
-        '<p class="caption tun-desc">' + u.esc(desc) + "</p>" +
-      "</div>" +
+      '<div class="tun-info"><div class="tun-head"><span class="card-t">' + u.esc(title) + "</span>" +
+      (service ? '<span class="pill' + (ready ? " green" : installed ? " orange" : "") + '">' + u.esc(service) + "</span>" : "") +
+      '</div><p class="caption tun-desc">' + u.esc(desc) + "</p></div>" +
       '<div class="tun-acts">' + svcBtn +
-        u.sw(on, 'data-act="tun-toggle" aria-label="开启 TUN"', !!busy) +
-      "</div></section>";
+        u.sw(on || active, 'data-act="tun-toggle" aria-label="开启 TUN 虚拟网卡"', disabled || (tun.serviceKnown === false && !ready && !on && !active)) +
+      '</div><div class="route-explainer"><span>' + u.esc(effect) + '</span>' +
+      '<button class="btn sm plain" data-act="route-monitor">查看实时连接' + u.ic("chev-right", "xs") + "</button></div></section>";
   }
 
-  function routeRowHTML(app) {
+  function routeRowHTML(app, query) {
     var u = util();
     var policy = app.policy || "default";
     var name = app.name || app.exeName || app.id;
     var where = app.matchMode === "name" ? (app.exeName || app.appRoot || "") : (app.appRoot || app.exeName || "");
+    var aliases = (app.executables || []).filter(function (exe) { return exe !== app.exeName; });
+    var matched = aliases.find(function (exe) { return query && exe.toLowerCase().includes(query); });
+    if (matched) name += " · " + matched;
+    var note = app.running && !app.exePath && !app.appRoot ? "路径不可读，按进程名匹配" :
+      app.matchMode === "dir" ? "按目录匹配" : "按进程名匹配";
+    if (aliases.length) note += " · 包含 " + aliases.join("、");
     var countText = app.running ? ("运行中" + (app.processCount > 1 ? " · " + app.processCount + " 进程" : "")) : "未运行";
     var configured = policy !== "default";
     var canRemove = configured || !app.running;
@@ -276,8 +315,8 @@
       '<div class="row-main">' +
         '<div class="route-name"><span class="row-title ellipsis">' + u.esc(name) + "</span>" +
           (app.missing ? '<span class="row-err">节点缺失，连接被阻止</span>' : !app.running ? '<span class="tag">离线规则</span>' : "") + "</div>" +
-        '<div class="caption ellipsis" title="' + u.esc(where) + '"><span class="run-dot' + (app.running ? "" : " off") + '"></span>' +
-          u.esc(countText) + (where ? ' · <span class="mono">' + u.esc(where) + "</span>" : "") + "</div>" +
+        '<div class="caption ellipsis" title="' + u.esc(note + " · " + where) + '"><span class="run-dot' + (app.running ? "" : " off") + '"></span>' +
+          u.esc(countText) + " · " + u.esc(note) + (where ? ' · <span class="mono">' + u.esc(where) + "</span>" : "") + "</div>" +
       "</div>" +
       '<div class="route-ctrl">' + segs + pin + delBtn + "</div></div>";
   }
@@ -316,10 +355,10 @@
       ? '<button type="button" class="clear" data-act="route-clear" aria-label="清空搜索">' + u.ic("x") + "</button>"
       : "";
     var listHTML = apps.length
-      ? '<div class="list route-list">' + apps.map(routeRowHTML).join("") + "</div>"
+      ? '<div class="list route-list">' + apps.map(function (app) { return routeRowHTML(app, query.toLowerCase().trim()); }).join("") + "</div>"
       : emptyRoutesHTML(!!query.trim() || filter !== "all");
     return '<div class="routes-page">' +
-      (state.server ? "" : tunHeroHTML(state.tun, !!state.tunBusy)) +
+      (state.server ? "" : tunHeroHTML(state.tun, !!state.tunBusy, state.core)) +
       (state.sections || "") +
       '<div class="route-bar">' +
         '<label class="search">' + u.ic("search") +
@@ -328,6 +367,7 @@
         filterSeg +
         '<span class="count">' + countHTML + "</span>" +
       "</div>" +
+      (state.scanError ? '<div class="notice warn">' + u.ic("warn") + u.esc(state.scanError) + '<button class="btn sm" data-act="route-refresh">重新检测</button></div>' : "") +
       listHTML +
     "</div>";
   }
@@ -349,14 +389,14 @@
     var apps = (state.apps || []).map(function (app) {
       return [
         app && app.id, app && app.name, app && app.exeName, app && app.appRoot,
-        app && app.matchMode, app && app.policy, app && app.missing, app && app.node, app && app.provider, app && app.chainId, app && app.chainName, app && app.enabled ? 1 : 0,
+        app && app.exePath, app && app.executables, app && app.matchMode, app && app.policy, app && app.missing, app && app.node, app && app.provider, app && app.chainId, app && app.chainName, app && app.enabled ? 1 : 0,
         app && app.running ? 1 : 0, (app && app.processCount) || 0
       ].join("\u0001");
     }).join("\u0002");
     return [
       state.query || "", state.filter || "all", state.tunBusy ? 1 : 0,
-      tun.enabled ? 1 : 0, tun.serviceInstalled ? 1 : 0, tun.serviceRunning ? 1 : 0,
-      tun.active === false ? 0 : 1, tun.stack || "", tun.message || "", apps
+      JSON.stringify(tun), state.scanError || "", state.core && state.core.running,
+      state.core && state.core.systemProxyActive, apps
     ].join("\u0003");
   }
 

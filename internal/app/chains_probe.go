@@ -61,9 +61,14 @@ func (a *appRuntime) handleChainTest(w http.ResponseWriter, r *http.Request) {
 func (a *appRuntime) probeChain(ctx context.Context, c clashscript.Chain, traceURL string) (chainResult, error) {
 	var result chainResult
 	epoch := a.routingEpoch.Load()
-	if _, err := a.validateChain(ctx, c); err != nil {
+	view, err := a.validateChain(ctx, c)
+	if err != nil {
+		if view.FailedStep > 0 {
+			return chainResult{FailedStep: view.FailedStep, Message: view.Issue}, nil
+		}
 		return result, err
 	}
+	c = view.Chain
 	cfg, err := configstore.LoadConfig()
 	if err != nil {
 		return result, err
@@ -91,6 +96,21 @@ func (a *appRuntime) probeChain(ctx context.Context, c clashscript.Chain, traceU
 	}
 	defer manager.Stop()
 	mc := mihomo.NewClient(fmt.Sprintf("127.0.0.1:%d", st.Ports.Controller), secret)
+	providers := make([]string, len(c.Hops))
+	for i := range c.Hops {
+		providers[i] = core.ChainProvider(c, i)
+	}
+	nodes, err := mc.ProviderNodes(ctx, providers...)
+	if err != nil {
+		return result, err
+	}
+	for i, id := range providers {
+		if len(nodes[id]) == 0 {
+			result.FailedStep = i + 1
+			result.Message = fmt.Sprintf("第 %d 跳节点未加载，请检查订阅或更换节点", i+1)
+			return result, nil
+		}
+	}
 	if err := mc.SelectGroupNode(clashscript.SpeedTestGroupName, c.Group()); err != nil {
 		return result, errors.New("测试链路不可用，请重新选择节点")
 	}

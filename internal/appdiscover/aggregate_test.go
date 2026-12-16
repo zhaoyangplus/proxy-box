@@ -129,3 +129,46 @@ func TestDirectoryIDStableAndLegacyRuleStillMatches(t *testing.T) {
 		t.Fatalf("merged %+v", merged)
 	}
 }
+
+func TestWindowsDiscoveryPreservesUserAppsAndGroupMembers(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("requires Windows path semantics")
+	}
+	apps := Aggregate("windows", []RawProcess{
+		{Name: "ElevatedEditor.exe"},
+		{Name: "System"},
+		{Path: `C:\Program Files\WindowsApps\Microsoft.Example_1.0\Reader.exe`},
+		{Path: `D:\Tools\应用甲.exe`},
+		{Path: `D:\Tools\应用乙.exe`},
+		{Path: `D:\Apps\Editor\helper.exe`},
+		{Path: `D:\Apps\Editor\Editor.exe`},
+		{Path: `D:\Apps\Editor\helper.exe`},
+	})
+	if len(apps) != 5 {
+		t.Fatalf("unexpected apps: %+v", apps)
+	}
+	if a := findApp(apps, "ElevatedEditor.exe"); !a.Running || a.MatchMode != "name" || a.AppRoot != "" {
+		t.Fatalf("name fallback %+v", a)
+	}
+	if findApp(apps, "应用甲.exe").ID == findApp(apps, "应用乙.exe").ID {
+		t.Fatal("non-Latin names collided")
+	}
+	editor := findApp(apps, "Editor.exe")
+	if editor.ProcessCount != 3 || len(editor.Executables) != 2 {
+		t.Fatalf("members %+v", editor)
+	}
+	saved := Merge(apps, []configstore.AppRouteRule{{ID: "legacy", ExeName: "helper.exe", MatchMode: "name", Policy: "proxy"}})
+	if !saved[len(saved)-1].Running || saved[len(saved)-1].ProcessCount != 2 {
+		t.Fatal("saved process name incorrectly marked offline")
+	}
+}
+
+func TestLinuxInstalledBrowserIsDiscoverable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix path semantics")
+	}
+	apps := Aggregate("linux", []RawProcess{{Path: "/usr/lib/firefox/firefox"}, {Path: "/usr/lib/systemd/systemd"}})
+	if len(apps) != 1 || apps[0].ExeName != "firefox" {
+		t.Fatal(apps)
+	}
+}

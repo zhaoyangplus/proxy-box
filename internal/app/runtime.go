@@ -30,7 +30,7 @@ type coreController interface {
 
 // Locking:
 //
-// mu guards cancelStart and the speed runner pointer.
+// mu guards cancelStart, pendingStops and the speed runner pointer.
 // shutdownMu guards system-proxy enable/restore and Shutdown's restore-then-stop section.
 // opMu guards core configuration: mode switches, reloads, subscription list edits, and app switches that reload the core.
 //
@@ -55,6 +55,7 @@ type appRuntime struct {
 
 	mu                    sync.Mutex
 	cancelStart           context.CancelFunc
+	pendingStops          int
 	lifecycleMu           sync.Mutex
 	proxyActive           atomic.Bool
 	dailyPicker, aiPicker channelPicker
@@ -171,12 +172,18 @@ func (a *appRuntime) Shutdown() {
 
 func (a *appRuntime) stopCore(disable bool) error {
 	a.mu.Lock()
+	a.pendingStops++
 	if a.cancelStart != nil {
 		a.cancelStart()
 	}
 	a.mu.Unlock()
 	a.lifecycleMu.Lock()
 	defer a.lifecycleMu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.pendingStops--
+		a.mu.Unlock()
+	}()
 	err := a.stopRuntimeLocked()
 	if disable {
 		err = errors.Join(err, configstore.UpdateCoreSettings(func(s *configstore.CoreSettings) error {
@@ -234,6 +241,12 @@ func (a *appRuntime) startConfigured(ctx context.Context, force bool) (core.Stat
 	if st := a.core.Status(); st.Running {
 		return st, "", nil
 	}
+	if _, err := configstore.LoadSubscriptions(); errors.Is(err, configstore.ErrSubscriptionsLocked) {
+		if !force {
+			return core.Status{}, "", nil
+		}
+		return core.Status{}, "", err
+	}
 	return a.startCore(ctx, settings)
 }
 
@@ -241,6 +254,9 @@ func (a *appRuntime) startConfigured(ctx context.Context, force bool) (core.Stat
 func (a *appRuntime) startCore(ctx context.Context, settings configstore.CoreSettings) (core.Status, string, error) {
 	runCtx, cancel := a.replaceStart(ctx)
 	defer cancel()
+	if err := runCtx.Err(); err != nil {
+		return core.Status{}, "", err
+	}
 
 	a.broadcastCore("download", "正在准备内核", 0, 0)
 	path, err := a.ensureBinary(runCtx, a.coreDir, a.candidateProxies(), func(downloaded, total int64) {
@@ -259,7 +275,8 @@ func (a *appRuntime) startCore(ctx context.Context, settings configstore.CoreSet
 	if err := runCtx.Err(); err != nil {
 		return core.Status{}, "", err
 	}
-	st, err := a.core.Start(runCtx, path, a.coreParams(settings), providerSpecs(subs))
+	params, specs := a.coreParams(settings), providerSpecs(subs)
+	st, err := a.core.Start(runCtx, path, params, specs)
 	if err != nil {
 		return core.Status{}, "", err
 	}
@@ -272,6 +289,10 @@ func (a *appRuntime) startCore(ctx context.Context, settings configstore.CoreSet
 	if !st.Running {
 		return core.Status{}, "", core.ErrNotRunning
 	}
+	if err := a.syncChainUDP(runCtx, params, specs); err != nil {
+		return core.Status{}, "", errors.Join(err, a.core.Stop())
+	}
+	a.routingEpoch.Add(1)
 	settings.Enabled = true
 	settings.MixedPort = st.Ports.Mixed
 	settings.ControllerPort = st.Ports.Controller
@@ -315,6 +336,9 @@ func (a *appRuntime) replaceStart(parent context.Context) (context.Context, cont
 	}
 	ctx, cancel := context.WithCancel(parent)
 	a.cancelStart = cancel
+	if a.pendingStops > 0 {
+		cancel()
+	}
 	return ctx, cancel
 }
 

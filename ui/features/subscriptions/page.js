@@ -6,6 +6,7 @@
   var list = [];
   var shown = [];
   var loaded = false;
+  var protectedList = false, locked = false, loadGen = 0;
   var busy = Object.create(null);
   var allBusy = false;
   var rootEl = null;
@@ -61,7 +62,7 @@
   function show() {
     paintBadge();
     if (!rootEl || PB.current() !== "subs") return;
-    var sig = L.subsSignature(list, busy);
+    var sig = JSON.stringify([protectedList, locked, L.subsSignature(list, busy)]);
     if (sig === lastSig && rootEl.querySelector && rootEl.querySelector(".subs")) return;
     var plan = L.diffSubs(shown, list, lastBusy, busy);
     if (!plan.reorder && plan.changed.length && rootEl.querySelector && rootEl.querySelector(".sub-card")) {
@@ -88,20 +89,33 @@
         return;
       }
     }
-    rootEl.innerHTML = L.pageHTML(list, { now: Date.now(), busy: busy, loaded: loaded });
+    rootEl.innerHTML = L.pageHTML(list, { now: Date.now(), busy: busy, loaded: loaded, locked: locked });
     rememberShown();
     lastSig = sig;
   }
 
   function remember(data) {
+    var changed = protectedList !== !!data.protected || locked !== !!data.locked;
+    protectedList = !!data.protected;
+    locked = !!data.locked;
+    if (changed) {
+      shown = [];
+      lastSig = "";
+      if (PB.current() === "subs") mountTop();
+    }
     var next = data && data.subscriptions;
     list = Array.isArray(next) ? next.filter(function (sub) { return sub && typeof sub === "object"; }) : [];
+    list.forEach(function (sub) { sub.protected = protectedList; });
     loaded = true;
     show();
   }
 
   function load() {
-    return PB.api("GET", "/api/subs").then(remember).catch(function (err) {
+    var gen = ++loadGen;
+    return PB.api("GET", "/api/subs").then(function (data) {
+      if (gen === loadGen) remember(data);
+    }).catch(function (err) {
+      if (gen !== loadGen) return;
       loaded = true;
       show();
       PB.toast((err && err.message) || "读取订阅失败", { tone: "err" });
@@ -168,7 +182,7 @@
           fn: function (btn, card) {
             var current = editing ? (subById(sub.id) || sub) : null;
             var draft = readForm(card, current);
-            if (!L.validSubURL(draft.url)) {
+            if (!(editing && current.protected && !draft.url) && !L.validSubURL(draft.url)) {
               markInvalid(card, card.querySelector("#fUrl"), card.querySelector("#eUrl"), "请输入以 http:// 或 https:// 开头的有效链接");
               return false;
             }
@@ -319,6 +333,7 @@
     var actEl = event.target && event.target.closest ? event.target.closest("[data-act]") : null;
     if (!actEl || actEl.disabled) return;
     var act = actEl.getAttribute("data-act");
+    if (act === "unlock") return protectionSheet("unlock");
     if (act === "add") {
       openEditor(null);
       return;
@@ -331,16 +346,57 @@
     else if (act === "update") updateOne(sub);
     else if (act === "edit") openEditor(sub);
     else if (act === "del") remove(sub);
-    else if (act === "copy") PB.copyText(sub.url || "", "订阅链接已复制");
+    else if (act === "copy") {
+      if (protectedList) protectionSheet("copy", sub.id);
+      else PB.copyText(sub.url || "", "订阅链接已复制");
+    }
   }
 
-  function bindTop() {
+  function protectionSheet(action, id) {
+    var enable = action === "enable";
+    var labels = {
+      enable: ["加密订阅和节点缓存", "订阅链接和本地节点缓存将一起加密。退出程序后自动锁定，下次启动需要密码，忘记后无法恢复。解锁运行时，内核仍需使用节点凭据。", "启用加密"],
+      unlock: ["解锁订阅", "本次运行期间可用，完全退出程序后自动锁定。", "解锁"],
+      copy: ["复制订阅链接", "验证密码后，完整链接会进入系统剪贴板。", "验证并复制"],
+      disable: ["关闭订阅保护", "关闭保护后，订阅列表和本地节点缓存都将以明文保存。", "关闭加密"]
+    }[action];
+    PB.openSheet({
+      title: labels[0], sub: labels[1],
+      body: '<div class="form"><label class="fl">订阅保护密码<input type="password" class="field" id="subPass" autocomplete="off" maxlength="256" autofocus></label>' +
+        (enable ? '<label class="fl">再次输入密码<input class="field" id="subPassAgain" type="password" autocomplete="new-password" maxlength="256"></label><span class="caption">至少 10 个字符，请与其他密码分开使用。</span>' : "") +
+        '<div class="row-err" id="subPassError" role="alert"></div></div>',
+      actions: [{label:"取消"}, {label:labels[2], kind:action === "disable" ? "prominent danger" : "prominent", fn:async function (btn, card) {
+        var password = card.querySelector("#subPass").value;
+        var error = card.querySelector("#subPassError");
+        if (!password || (enable && password !== card.querySelector("#subPassAgain").value)) {
+          error.textContent = !password ? "请输入密码" : "两次密码输入不一致";
+          return false;
+        }
+        try {
+          var res = await PB.api("POST", "/api/subs/protection", {action:action, password:password, id:id});
+          if (action === "copy") {
+            if (btn.isConnected) await PB.copyText(res.url, "订阅链接已复制");
+          } else {
+            await load();
+            PB.toast(res.warning || (enable ? "订阅和节点缓存已加密" : action === "unlock" ? "订阅已解锁" : "已关闭订阅保护"));
+          }
+        } catch (err) {
+          error.textContent = err.message;
+          return false;
+        }
+      }}]
+    });
+  }
+
+  function mountTop() {
+    PB.topbar({ actions: L.topbarHTML(protectedList, locked) });
     var bar = document.getElementById("tbActions");
     if (!bar) return;
     bar.onclick = function (event) {
       var target = event.target && event.target.closest ? event.target : null;
       if (!target || !target.closest) return;
       if (target.closest("#subAll")) updateAll();
+      else if (target.closest("#subProtect")) protectionSheet(protectedList ? "disable" : "enable");
       else if (target.closest("#subAdd")) openEditor(null);
     };
   }
@@ -350,8 +406,7 @@
   PB.registerTab("subs", {
     enter: function (root) {
       rootEl = root;
-      PB.topbar({ actions: L.topbarHTML() });
-      bindTop();
+      mountTop();
       root.onclick = onClick;
       show();
       load();

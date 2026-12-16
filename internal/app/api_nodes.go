@@ -70,6 +70,7 @@ func (a *appRuntime) handleNodesTest(rw http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Client   string `json:"client"`
 		NodeName string `json:"nodeName"`
+		Provider string `json:"provider"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		writeUserErr(rw, err)
@@ -78,6 +79,15 @@ func (a *appRuntime) handleNodesTest(rw http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(req.NodeName)
 	if name == "" {
 		writeUserErr(rw, errors.New("请指定节点"))
+		return
+	}
+	if req.Provider != "" {
+		delay, err := a.providerNodeDelay(r.Context(), req.Provider, req.NodeName)
+		if err != nil {
+			writeUserErr(rw, err)
+			return
+		}
+		web.WriteJSON(rw, http.StatusOK, nodeDelayResponse{OK: true, NodeName: req.NodeName, DelayMs: delay, Tested: true})
 		return
 	}
 	client, err := nodeClient(a.snapshot(), req.Client)
@@ -96,6 +106,30 @@ func (a *appRuntime) handleNodesTest(rw http.ResponseWriter, r *http.Request) {
 		DelayMs:  mc.TestNodeDelay(name),
 		Tested:   true,
 	})
+}
+
+func (a *appRuntime) providerNodeDelay(ctx context.Context, provider, name string) (int, error) {
+	if !subIDRe.MatchString(provider) || !clashscript.ValidNode(name) {
+		return 0, errors.New("请选择有效节点")
+	}
+	subs, err := configstore.LoadSubscriptions()
+	if err != nil {
+		return 0, err
+	}
+	specs := providerSpecs(subs)
+	for _, spec := range specs {
+		if spec.ID != provider {
+			continue
+		}
+		mc, err := a.controller()
+		if err != nil {
+			return 0, err
+		}
+		cfg, _ := configstore.LoadConfig()
+		mc.SetDelayTestURL(cfg.DelayTestURL)
+		return mc.TestProviderNodeDelay(ctx, provider, spec.NodePrefix(len(specs))+name), nil
+	}
+	return 0, errors.New("订阅已停用或删除，请更换节点")
 }
 
 func (a *appRuntime) handleNodesSelect(rw http.ResponseWriter, r *http.Request) {

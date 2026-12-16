@@ -838,7 +838,7 @@
 
   function openHome() {
     api("POST", "/api/open-backups", {}).then(function () {
-      toast("已在资源管理器中打开 ~/.proxy-box", { tone: "info" });
+      toast("已打开配置目录", { tone: "info" });
     }).catch(function (err) {
       toast((err && err.message) || "打开失败", { tone: "err" });
     });

@@ -283,7 +283,7 @@
       '<div class="sub-top">' +
         '<span class="sub-av" style="--c:' + safeColor(name) + '">' + u.esc(initials(name)) + "</span>" +
         '<div class="sub-info"><div class="sub-name"><span class="card-t">' + u.esc(name) + "</span>" + badges + "</div>" +
-        '<div class="sub-url"><span class="mono ellipsis">' + u.esc(u.maskUrl(url)) + '</span>' +
+        '<div class="sub-url"><span class="mono ellipsis">' + (sub.protected ? "订阅链接已加密" : u.esc(u.maskUrl(url))) + '</span>' +
         '<button type="button" class="ibtn" data-act="copy" title="复制订阅链接" aria-label="复制订阅链接">' + u.ic("copy") + "</button></div></div>" +
         u.sw(!!sub.enabled, 'data-act="toggle" aria-label="' + u.esc("启用 " + name) + '"', updating) +
       "</div>" +
@@ -338,6 +338,11 @@
   function pageHTML(subs, state) {
     var u = util();
     state = state || {};
+    if (state.locked) {
+      return '<div class="subs"><section class="card empty"><div class="empty-ic">' + u.ic("shield") +
+        '</div><h3 class="empty-t">订阅已锁定</h3><p class="caption">解锁后可读取订阅、恢复自动更新和之前的内核启动设置。</p>' +
+        '<button class="btn prominent" data-act="unlock">解锁订阅</button></section></div>';
+    }
     var now = state.now == null ? Date.now() : Number(state.now);
     var list = subs || [];
     var stats = summarize(list, now);
@@ -367,7 +372,9 @@
     var open = filter || ua ? " open" : "";
     return '<div class="form">' +
       '<label class="fl">名称<input class="field" id="fName" value="' + u.esc(sub && sub.name) + '" placeholder="留空则使用域名"' + (sub ? " autofocus" : "") + '><em class="err" id="eName"></em></label>' +
-      '<label class="fl">订阅链接<input class="field mono" id="fUrl" value="' + u.esc(sub && sub.url) + '" placeholder="https://"' + (sub ? "" : " autofocus") + '><em class="err" id="eUrl"></em></label>' +
+      '<label class="fl">订阅链接<input class="field mono" type="password" autocomplete="off" id="fUrl" value="' +
+        u.esc(sub && !sub.protected ? sub.url : "") + '" placeholder="' + (sub && sub.protected ? "已加密，留空保留原链接" : "https://") +
+        '"' + (sub ? "" : " autofocus") + '><em class="err" id="eUrl"></em></label>' +
       '<div class="fl">自动更新' + u.segHTML("fInt", choice.options, choice.active, "full sm sub-int") + "</div>" +
       '<details class="adv"' + open + "><summary>" + u.ic("chev-right") + "高级选项</summary><div class=\"form\">" +
       '<label class="fl">节点过滤（正则）<input class="field mono" id="fFilter" value="' + u.esc(filter) + '" placeholder="例如：^(?!.*(到期|剩余)).*$"></label>' +
@@ -375,9 +382,11 @@
       "</div></details></div>";
   }
 
-  function topbarHTML() {
+  function topbarHTML(protectedList, locked) {
     var u = util();
-    return '<button type="button" class="btn sm cl" id="subAll" title="全部更新">' + u.ic("refresh") + '<span class="lbl">全部更新</span></button>' +
+    if (locked) return "";
+    return '<button type="button" class="btn sm" id="subProtect">' + u.ic("shield") + (protectedList ? "已加密" : "订阅保护") + "</button>" +
+      '<button type="button" class="btn sm cl" id="subAll" title="全部更新">' + u.ic("refresh") + '<span class="lbl">全部更新</span></button>' +
       '<button type="button" class="btn sm prominent" id="subAdd">' + u.ic("plus") + "添加订阅</button>";
   }
 

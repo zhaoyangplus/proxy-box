@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 )
 
 type ProviderNode struct {
@@ -14,7 +16,25 @@ type ProviderNode struct {
 	Delay          int
 }
 
-func (c *Client) ProviderNodes(ctx context.Context) (map[string][]ProviderNode, error) {
+// ProviderNodes allows a just-started controller a brief window to load known
+// nonempty feeds. Return the actual inventory if a provider stays empty.
+func (c *Client) ProviderNodes(ctx context.Context, expected ...string) (map[string][]ProviderNode, error) {
+	nodes, err := c.readProviderNodes(ctx)
+	for _, wait := range []time.Duration{25 * time.Millisecond, 75 * time.Millisecond, 200 * time.Millisecond} {
+		if err != nil || !slices.ContainsFunc(expected, func(id string) bool { return len(nodes[id]) == 0 }) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(wait):
+			nodes, err = c.readProviderNodes(ctx)
+		}
+	}
+	return nodes, err
+}
+
+func (c *Client) readProviderNodes(ctx context.Context) (map[string][]ProviderNode, error) {
 	body, status, err := c.doRequest(ctx, http.MethodGet, "/providers/proxies", nil)
 	if err != nil {
 		return nil, err

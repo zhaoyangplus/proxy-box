@@ -28,10 +28,7 @@ func (a *appRuntime) handleAppsDiscover(rw http.ResponseWriter, r *http.Request)
 		writeUserErr(rw, errors.New("请使用 GET"))
 		return
 	}
-	procs, err := appdiscover.Scan()
-	if err != nil {
-		procs = nil
-	}
+	procs, scanErr := appdiscover.Scan()
 	cfg, err := configstore.LoadConfig()
 	if err != nil {
 		writeUserErr(rw, err)
@@ -64,7 +61,7 @@ func (a *appRuntime) handleAppsDiscover(rw http.ResponseWriter, r *http.Request)
 		}
 		return strings.ToLower(views[i].Name) < strings.ToLower(views[j].Name)
 	})
-	web.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "apps": views})
+	web.WriteJSON(rw, http.StatusOK, map[string]any{"ok": true, "apps": views, "scanIncomplete": scanErr != nil})
 }
 
 func (a *appRuntime) handleAppRoutes(rw http.ResponseWriter, r *http.Request) {
@@ -122,7 +119,9 @@ func (a *appRuntime) handleAppRoutes(rw http.ResponseWriter, r *http.Request) {
 		for _, cur := range cfg.AppRoutes {
 			sameDir := req.MatchMode == "dir" && cur.MatchMode == "dir" &&
 				req.AppRoot != "" && strings.EqualFold(cur.AppRoot, req.AppRoot)
-			if cur.ID == req.ID || sameDir {
+			sameName := req.MatchMode == "name" && cur.MatchMode == "name" &&
+				req.ExeName != "" && strings.EqualFold(cur.ExeName, req.ExeName)
+			if cur.ID == req.ID || sameDir || sameName {
 				if remove {
 					replaced = true
 					continue

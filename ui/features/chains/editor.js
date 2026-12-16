@@ -51,7 +51,17 @@
       });
   }
 
-  function flow(hops, active, failed) {
+  function delayHTML(hop) {
+    if (hop.measuring) return '<span class="spin xxs"></span> 测延迟中…';
+    if (hop.delayError) return '<span class="d-bad">' + esc(hop.delayError) + "</span>";
+    if (hop.delayMs > 0) {
+      var badge = PBNodeFilter.delayBadge(hop);
+      return '<span class="' + badge.cls + '">' + badge.text + " ms</span>";
+    }
+    return "未测延迟";
+  }
+
+  function flow(hops, active, failed, confirm) {
     var arrow = '<span class="chain-arrow">' + ic("chev-right") + "</span>";
     var parts = hops.map(function (hop, i) {
       var last = i === hops.length - 1,
@@ -62,17 +72,22 @@
       var cls = "chain-hop" + (last ? " exit" : "") + (i === active ? " focus" : "") + (bad ? " bad" : "");
       var body = "<small>" + label + '</small><strong class="ellipsis">' + value + "</strong>";
       var title = esc(hop ? [hop.subscription, hop.node].filter(Boolean).join(" · ") : label);
-      if (active == null) return '<div class="' + cls + '" title="' + title + '">' + body + "</div>";
+      if (active == null && !confirm) return '<div class="' + cls + '" title="' + title + '">' + body + "</div>";
+      if (hop) {
+        body += '<span class="chain-hop-meta"><span data-delay role="status" title="单个节点的延迟">' +
+          (hop.disabled ? esc(hop.disabled) : delayHTML(hop)) + "</span>" +
+          (confirm ? '<span class="chain-change">' + ic("pencil", "xs") + "更换</span>" : "") + "</span>";
+      }
+      var action = confirm
+        ? 'aria-controls="hopReplacement" aria-expanded="' + (i === active) + '"'
+        : 'aria-pressed="' + (i === active) + '" draggable="' + !!hop + '"';
       return (
         '<button type="button" class="' +
         cls +
         '" data-hop="' +
         i +
-        '" aria-pressed="' +
-        (i === active) +
-        '" draggable="' +
-        !!hop +
-        '" title="' +
+        '" ' + action +
+        ' title="' +
         title +
         '">' +
         body +
@@ -193,8 +208,9 @@
   }
 
   async function test(c) {
+    var key = testKey(c);
     var result = await PB.api("POST", "/api/chains/test", L.payload(c));
-    results.set(testKey(c), result);
+    results.set(key, result);
     return result;
   }
 
@@ -312,8 +328,34 @@
       providerItems.push({ v: id, label: name });
     });
     var active = original && original.failedStep ? original.failedStep - 1 : 0;
+    var editor;
     var manualName = !!original,
       busy = false;
+
+    function chooserHTML(replacing) {
+      return (
+        '<div class="chain-chooser-head"><h3 id="hopLabel"></h3>' +
+        (replacing ? '<button type="button" class="btn sm plain" id="hopCancel">取消更换</button>' : "") +
+        '</div><div class="chain-filters">' +
+        '<input id="hopQuery" type="search" class="field" placeholder="搜索节点或订阅" aria-label="搜索节点或订阅"' +
+        (replacing ? "" : " autofocus") + ">" +
+        PB.choiceHTML("hopRegion", "地区", regionItems, "") +
+        PB.choiceHTML("hopProvider", "订阅", providerItems, "") +
+        '</div><div class="chain-options" id="hopChoices"></div>'
+      );
+    }
+
+    function measure(target, index) {
+      L.measure(target, PB.api).then(function () {
+        // Only patch the badges. A rerender would interrupt typing, scrolling or dragging.
+        if (!editor.isConnected) return;
+        var position = draft.hops.indexOf(target);
+        var badge = editor.querySelector('[data-hop="' + position + '"] [data-delay]');
+        if (badge) badge.innerHTML = delayHTML(target);
+        var row = editor.querySelector('[data-target="' + index + '"] [data-delay]');
+        if (row) row.innerHTML = delayHTML(target);
+      });
+    }
 
     function pick() {
       PB.openSheet({
@@ -329,12 +371,8 @@
           ic("plus") +
           "添加中转</button>" +
           '<button class="btn sm plain" id="hopDrop">移除此跳</button></div>' +
-          '<h3 id="hopLabel"></h3><div class="chain-filters">' +
-          '<input id="hopQuery" type="search" class="field" placeholder="搜索节点或订阅" aria-label="搜索节点或订阅" autofocus>' +
-          PB.choiceHTML("hopRegion", "地区", regionItems, "") +
-          PB.choiceHTML("hopProvider", "订阅", providerItems, "") +
-          "</div>" +
-          '<div class="chain-options" id="hopChoices"></div><div class="row-err" id="hopError" role="alert"></div></div>',
+          chooserHTML(false) +
+          '<div class="row-err" id="hopError" role="alert"></div></div>',
         onMount: mountPicker,
         actions: [
           { label: "取消" },
@@ -352,18 +390,14 @@
       });
     }
 
-    function mountPicker(sheet) {
-      var path = sheet.querySelector("#chainPath"),
-        list = sheet.querySelector("#hopChoices");
+    function mountChooser(sheet, onSelect) {
+      editor = sheet.querySelector(".chain-editor");
+      var list = sheet.querySelector("#hopChoices");
       var query = sheet.querySelector("#hopQuery"),
         region = sheet.querySelector("#hopRegion"),
         sub = sheet.querySelector("#hopProvider");
-      var add = sheet.querySelector("#hopAdd"),
-        drop = sheet.querySelector("#hopDrop"),
-        swap = sheet.querySelector("#hopSwap");
-      var error = sheet.querySelector("#hopError"),
-        next = sheet.querySelector(".sheet-f .prominent");
-      var dragFrom;
+      var label = sheet.querySelector("#hopLabel");
+      var action = sheet.querySelector("#hopCancel") ? "更换" : "选择";
       PB.mountChoice(region, "地区", regionItems, choices);
       PB.mountChoice(sub, "订阅", providerItems, choices);
       function choices() {
@@ -395,7 +429,7 @@
                 esc(t.subscription) +
                 "</small>" +
                 "<small>" +
-                (reason ? esc(reason) : (t.udp ? "" : "仅 TCP · ") + (t.delayMs > 0 ? t.delayMs + " ms" : "未测速")) +
+                (reason ? esc(reason) : (t.udp ? "" : "仅 TCP · ") + '<span data-delay>' + delayHTML(t) + "</span>") +
                 "</small>" +
                 (chosen ? ic("check", "sm") : "") +
                 "</button>"
@@ -404,19 +438,53 @@
             .join("") || '<p class="caption">没有匹配的节点，请调整筛选条件。</p>';
         list.scrollTop = 0;
       }
-      function render(reset) {
+      query.oninput = choices;
+      list.onclick = function (e) {
+        var btn = e.target.closest("[data-target]");
+        if (!btn || btn.disabled) return;
+        var index = Number(btn.dataset.target);
+        var target = targets[index];
+        var changed = !L.same(draft.hops[active], target);
+        draft.hops[active] = target;
+        measure(target, index);
+        onSelect(changed);
+      };
+      return function showChoices(reset) {
+        var middle = active > 0 && active < draft.hops.length - 1;
+        label.textContent = action + L.role(active, draft.hops.length) + (middle ? "" : "节点");
         if (reset) {
           query.value = "";
           [region, sub].forEach(function (control, i) {
-            var label = i ? "全部订阅" : "全部地区";
+            var placeholder = i ? "全部订阅" : "全部地区";
             control.value = "";
-            control.querySelector("span").textContent = label;
-            control.setAttribute("aria-label", label);
+            control.querySelector("span").textContent = placeholder;
+            control.setAttribute("aria-label", placeholder);
           });
         }
+        choices();
+      };
+    }
+
+    function mountPicker(sheet) {
+      var path = sheet.querySelector("#chainPath"),
+        query = sheet.querySelector("#hopQuery");
+      var add = sheet.querySelector("#hopAdd"),
+        drop = sheet.querySelector("#hopDrop"),
+        swap = sheet.querySelector("#hopSwap");
+      var error = sheet.querySelector("#hopError"),
+        next = sheet.querySelector(".sheet-f .prominent");
+      var dragFrom;
+      var showChoices = mountChooser(sheet, function () {
+        var empty = draft.hops.findIndex(function (h) {
+          return !h || h.disabled;
+        });
+        if (empty >= 0) active = empty;
+        render(empty >= 0);
+        if (empty >= 0) query.focus();
+        else next.focus();
+      });
+      function render(reset) {
         path.innerHTML = flow(draft.hops, active);
-        sheet.querySelector("#hopLabel").textContent =
-          "选择" + L.role(active, draft.hops.length) + (active && active < draft.hops.length - 1 ? "" : "节点");
         add.disabled = draft.hops.length >= 4;
         drop.hidden = draft.hops.length <= 2;
         swap.disabled = !draft.hops[0] || !draft.hops[draft.hops.length - 1];
@@ -425,9 +493,8 @@
           problem = "专属通道不支持此出口地区，请更换出口";
         next.disabled = !!problem;
         error.textContent = draft.hops.every(Boolean) ? problem : "";
-        choices();
+        showChoices(reset);
       }
-      query.oninput = choices;
       path.onclick = function (e) {
         var el = e.target.closest("[data-hop]");
         if (el) {
@@ -457,18 +524,6 @@
         dragFrom = undefined;
         render(true);
       };
-      list.onclick = function (e) {
-        var btn = e.target.closest("[data-target]");
-        if (!btn || btn.disabled) return;
-        draft.hops[active] = targets[Number(btn.dataset.target)];
-        var empty = draft.hops.findIndex(function (h) {
-          return !h || h.disabled;
-        });
-        if (empty >= 0) active = empty;
-        render(empty >= 0);
-        if (empty >= 0) query.focus();
-        else next.focus();
-      };
       swap.onclick = function () {
         var last = draft.hops.length - 1;
         [draft.hops[0], draft.hops[last]] = [draft.hops[last], draft.hops[0]];
@@ -491,17 +546,58 @@
 
     function confirmPath() {
       var output, name, udp, saveOnly, saveUse, testBtn, back;
+      var path, replacement, details, protocols, footer, showChoices;
+
+      function drawPath() {
+        var result = results.get(testKey(draft));
+        var failed = result && !result.ok ? result.failedStep : 0;
+        path.innerHTML = flow(draft.hops, replacement.hidden ? null : active, failed, true);
+        protocols.innerHTML = draft.hops
+          .map(function (h, i) {
+            return '<div class="caption">' + L.role(i, draft.hops.length) + " · " + esc(h.type) +
+              " · " + (h.udp ? "支持 UDP" : "仅 TCP") + "</div>";
+          })
+          .join("");
+      }
+
+      function replaceHop(index) {
+        if (busy) return;
+        if (!replacement.hidden && active === index) return closeChooser();
+        active = index;
+        replacement.hidden = false;
+        details.hidden = footer.hidden = true;
+        showChoices(true);
+        drawPath();
+        replacement.querySelector("#hopQuery").focus();
+      }
+
+      function closeChooser() {
+        replacement.hidden = true;
+        details.hidden = footer.hidden = false;
+        drawPath();
+        update();
+        path.querySelector('[data-hop="' + active + '"]').focus({ preventScroll: true });
+      }
+
       function update() {
         var problem = L.problem(draft.hops, draft.udpMode);
+        var result = results.get(testKey(draft));
         var restricted = ch === "ai" && draft.hops[draft.hops.length - 1].restricted;
         saveOnly.disabled = busy || !!problem || !draft.name.trim();
         saveUse.disabled = saveOnly.disabled || restricted;
         saveUse.title = restricted ? "专属通道不支持此出口地区，请更换出口或仅保存" : "";
         back.disabled = name.disabled = udp.disabled = busy;
         testBtn.disabled = busy || !!problem;
+        path.querySelectorAll("[data-hop]").forEach(function (btn) { btn.disabled = busy; });
         output.innerHTML = problem
           ? '<span class="row-err">' + esc(problem) + "</span>"
-          : status(busy ? { testing: true } : results.get(testKey(draft)));
+          : status(busy ? { testing: true } : result);
+        if (!busy && !problem && result && !result.ok && result.failedStep) {
+          var index = result.failedStep - 1;
+          output.innerHTML += '<button type="button" class="btn sm plain" id="replaceFailed">更换' +
+            L.role(index, draft.hops.length) + "</button>";
+          output.querySelector("#replaceFailed").onclick = function () { replaceHop(index); };
+        }
       }
       async function save(enable) {
         if (busy) return false;
@@ -529,10 +625,11 @@
       }
       PB.openSheet({
         title: "确认链路",
-        sub: "保存并使用会将" + channelName(ch) + "切换到这条链路。",
+        sub: "点击节点可直接更换。保存并使用会将" + channelName(ch) + "切换到这条链路。",
         body:
-          '<div class="chain-editor">' +
-          flow(draft.hops, null) +
+          '<div class="chain-editor"><div id="chainPath"></div>' +
+          '<section id="hopReplacement" hidden>' + chooserHTML(true) + '</section>' +
+          '<div id="chainDetails">' +
           '<label class="fl">链路名称<input autofocus class="field" id="chainName" maxlength="64" value="' +
           esc(draft.name) +
           '"></label>' +
@@ -541,29 +638,44 @@
           '测试链路</button><div role="status" id="chainOutput"></div></div>' +
           '<details class="chain-advanced"><summary>高级设置</summary><div class="fl">UDP 转发' +
           PB.choiceHTML("chainUDP", "UDP 转发", udpItems, draft.udpMode) +
-          "</div>" +
-          draft.hops
-            .map(function (h, i) {
-              return (
-                '<div class="caption">' +
-                L.role(i, draft.hops.length) +
-                " · " +
-                esc(h.type) +
-                " · " +
-                (h.udp ? "支持 UDP" : "仅 TCP") +
-                "</div>"
-              );
-            })
-            .join("") +
-          "</details></div>",
+          '</div><div id="chainProtocols"></div></details></div></div>',
         onMount: function (sheet) {
+          path = sheet.querySelector("#chainPath");
+          replacement = sheet.querySelector("#hopReplacement");
+          details = sheet.querySelector("#chainDetails");
+          protocols = sheet.querySelector("#chainProtocols");
+          footer = sheet.querySelector(".sheet-f");
           output = sheet.querySelector("#chainOutput");
           name = sheet.querySelector("#chainName");
           udp = sheet.querySelector("#chainUDP");
           testBtn = sheet.querySelector("#chainTest");
-          [back, saveOnly, saveUse] = sheet.querySelectorAll(".sheet-f button");
+          [back, saveOnly, saveUse] = footer.querySelectorAll("button");
+          showChoices = mountChooser(sheet, function (changed) {
+            if (changed) {
+              results.delete(testKey(draft));
+              if (!manualName) draft.name = name.value = L.suggest(draft.hops);
+            }
+            closeChooser();
+          });
+          path.onclick = function (e) {
+            var hop = e.target.closest("[data-hop]");
+            if (hop) replaceHop(Number(hop.dataset.hop));
+          };
+          replacement.querySelector("#hopCancel").onclick = closeChooser;
+          editor.onkeydown = function (e) {
+            if (replacement.hidden || e.isComposing) return;
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              e.preventDefault();
+              closeChooser();
+            } else if (e.key === "Enter" && e.target.id === "hopQuery") {
+              e.stopPropagation();
+              e.preventDefault();
+            }
+          };
           PB.mountChoice(udp, "UDP 转发", udpItems, function (value) {
             draft.udpMode = value;
+            drawPath();
             update();
           });
           name.oninput = function () {
@@ -573,10 +685,13 @@
           };
           testBtn.onclick = async function () {
             busy = true;
+            results.delete(testKey(draft));
+            drawPath();
             update();
             try {
               await test(draft);
               busy = false;
+              drawPath();
               update();
             } catch (err) {
               busy = false;
@@ -584,6 +699,7 @@
               output.textContent = err.message;
             }
           };
+          drawPath();
           update();
         },
         actions: [

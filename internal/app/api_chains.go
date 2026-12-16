@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,7 +37,7 @@ func (a *appRuntime) nodesWithDialer(id string) map[string]bool {
 	if a.coreDir == "" || !subIDRe.MatchString(id) {
 		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(a.coreDir, "providers", id+".txt"))
+	data, err := configstore.ReadProvider(filepath.Join(a.coreDir, "providers", id+".txt"))
 	if err != nil || !bytes.Contains(data, []byte("dialer-proxy")) {
 		return nil
 	}
@@ -98,6 +97,10 @@ func chainReferences(cfg configstore.AppConfig, id string) []string {
 }
 
 func inspectChain(c clashscript.Chain, targets []routeTarget) chainView {
+	auto := c.UDPMode == "auto" || c.UDPMode == ""
+	// A stored decision is only a startup hint. An incomplete automatic
+	// chain remains TCP-only until every current hop reports UDP support.
+	c.AutoTCPOnly = auto && (targets != nil || c.AutoTCPOnly)
 	v := chainView{Chain: c, Group: c.Group(), TCPOnly: c.UDPMode == "off" || c.AutoTCPOnly}
 	if err := c.Validate(); err != nil {
 		v.Issue = err.Error()
@@ -130,7 +133,8 @@ func inspectChain(c clashscript.Chain, targets []routeTarget) chainView {
 		}
 		udp = udp && node.UDP
 	}
-	v.TCPOnly = v.TCPOnly || !udp
+	v.AutoTCPOnly = auto && !udp
+	v.TCPOnly = c.UDPMode == "off" || v.AutoTCPOnly
 	return v
 }
 

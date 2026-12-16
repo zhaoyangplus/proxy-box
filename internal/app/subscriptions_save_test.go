@@ -9,11 +9,102 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"proxy-box/internal/configstore"
 )
+
+func TestScheduledReloadFailureRestoresCacheAndRetries(t *testing.T) {
+	useTempConfig(t)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		io.WriteString(w, "proxies:\n  - {name: new, type: http, server: 127.0.0.1, port: 1}\n")
+	}))
+	defer srv.Close()
+	now := time.Now().UTC()
+	old := configstore.Subscription{ID: "sub", URL: srv.URL, Enabled: true, UpdateIntervalMin: 360, NodeCount: 7, UpdatedAt: now.Add(-8 * time.Hour), Usage: &configstore.SubUsage{}}
+	if err := configstore.SaveSubscriptions([]configstore.Subscription{old}); err != nil {
+		t.Fatal(err)
+	}
+	fc := &fakeCore{running: true, failReloads: 1}
+	rt := &appRuntime{core: fc, coreDir: t.TempDir(), proxyURLs: func() []string { return nil }}
+	path := filepath.Join(rt.coreDir, "providers", "sub.txt")
+	if err := configstore.WriteAtomic(path, []byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := configstore.ChangeSubscriptionProtection("enable", "local-test-password", rt.coreDir); err != nil {
+		t.Fatal(err)
+	}
+	previous, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := startSubScheduler(rt)
+	s.Stop() // drive ticks manually
+	s.now = func() time.Time { return now }
+	s.RunOnce(t.Context())
+	got := mustSub(t, "sub")
+	cache, err := os.ReadFile(path)
+	if err != nil || string(cache) != string(previous) || got.NodeCount != 7 || !got.UpdatedAt.Equal(old.UpdatedAt) || got.Usage == nil || !strings.Contains(got.LastError, "重载失败") || s.holds["sub"].wait != backoffStart {
+		t.Fatalf("failed reload: count=%d timestamp=%v hold=%v err=%v", got.NodeCount, got.UpdatedAt, s.holds["sub"], err)
+	}
+	s.RunOnce(t.Context())
+	if calls.Load() != 1 {
+		t.Fatalf("retried without backoff: %d", calls.Load())
+	}
+	now = now.Add(backoffStart)
+	s.RunOnce(t.Context())
+	got = mustSub(t, "sub")
+	cache, err = configstore.ReadProvider(path)
+	if err != nil || calls.Load() != 2 || !strings.Contains(string(cache), "name: new") || got.NodeCount != 1 || got.LastError != "" || len(s.holds) != 0 || !got.UpdatedAt.After(old.UpdatedAt) {
+		t.Fatalf("retry: calls=%d count=%d holds=%d err=%v", calls.Load(), got.NodeCount, len(s.holds), err)
+	}
+}
+
+func TestProviderCountsIgnoreStaleResponse(t *testing.T) {
+	useTempConfig(t)
+	fc := &fakeCore{running: true}
+	rt := &appRuntime{core: fc}
+	if err := configstore.SaveSubscriptions([]configstore.Subscription{{ID: "demo", NodeCount: 9, Enabled: true}}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rt.routingEpoch.Add(1) // another reload completed during this request
+		io.WriteString(w, `{"providers":{"demo":{"proxies":[{"name":"previous"}]}}}`)
+	}))
+	defer srv.Close()
+	fc.ports.Controller = mustPort(t, srv.URL)
+	rt.noteProviderCounts(t.Context())
+	if got := mustSub(t, "demo").NodeCount; got != 9 {
+		t.Fatalf("stale count %d", got)
+	}
+}
+
+func TestManualBatchReloadRollsBackEveryCache(t *testing.T) {
+	useTempConfig(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "proxies:\n  - {name: new, type: http, server: 127.0.0.1, port: 1}\n")
+	}))
+	defer srv.Close()
+	subs := []configstore.Subscription{{ID: "first", URL: srv.URL, Enabled: true, NodeCount: 3}, {ID: "second", URL: srv.URL, Enabled: true}}
+	if err := configstore.SaveSubscriptions(subs); err != nil {
+		t.Fatal(err)
+	}
+	rt := &appRuntime{core: &fakeCore{running: true, failReloads: 1}, coreDir: t.TempDir(), proxyURLs: func() []string { return nil }}
+	path := filepath.Join(rt.coreDir, "providers", "first.txt")
+	if err := configstore.WriteAtomic(path, []byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	rec := postJSON(rt.handleSubsUpdate, "{}")
+	raw, err := os.ReadFile(path)
+	_, missing := os.Stat(filepath.Join(rt.coreDir, "providers", "second.txt"))
+	if err != nil || string(raw) != "old" || !os.IsNotExist(missing) || rec.Code == 200 || mustSub(t, "first").NodeCount != 3 || !mustSub(t, "second").UpdatedAt.IsZero() {
+		t.Fatalf("failed batch: HTTP %d, cache=%s err=%v second=%v", rec.Code, raw, err, missing)
+	}
+}
 
 func TestSubscriptionUpdateKeepsEditsAndDropsDeleted(t *testing.T) {
 	useTempConfig(t)

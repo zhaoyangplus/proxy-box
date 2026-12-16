@@ -2,8 +2,11 @@ package app
 
 import (
 	"context"
+	"slices"
 	"strings"
+	"time"
 
+	"proxy-box/internal/clashscript"
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
 )
@@ -36,12 +39,62 @@ func (a *appRuntime) reloadLive(ctx context.Context, mutate func(*configstore.Co
 	if err != nil {
 		return err
 	}
-	if err := a.core.Reload(ctx, a.coreParams(settings), providerSpecs(subs)); err != nil {
+	params, specs := a.coreParams(settings), providerSpecs(subs)
+	if err := a.core.Reload(ctx, params, specs); err != nil {
+		return err
+	}
+	if err := a.syncChainUDP(ctx, params, specs); err != nil {
 		return err
 	}
 	a.routingEpoch.Add(1)
 	a.kickGeoDownload()
 	return nil
+}
+
+// Caller holds opMu. Only the running core knows the capabilities of nodes
+// parsed from all supported subscription formats. Apply at most one correction.
+func (a *appRuntime) syncChainUDP(ctx context.Context, params core.ConfigParams, specs []core.ProviderSpec) error {
+	auto := func(c clashscript.Chain) bool { return c.UDPMode == "" || c.UDPMode == "auto" }
+	if !slices.ContainsFunc(params.Chains, auto) {
+		return nil
+	}
+	targets, err := a.routeTargets(ctx)
+	if err != nil {
+		return err
+	}
+	params.Chains = slices.Clone(params.Chains)
+	changed := false
+	for i, c := range params.Chains {
+		if auto(c) {
+			next := inspectChain(c, targets).AutoTCPOnly
+			if next != c.AutoTCPOnly {
+				params.Chains[i].AutoTCPOnly = next
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := a.core.Reload(ctx, params, specs); err != nil {
+		return err
+	}
+	return configstore.UpdateConfig(func(cfg *configstore.AppConfig) error {
+		for i, c := range cfg.ProxyChains {
+			next, ok := clashscript.FindChain(params.Chains, c.ID)
+			if ok && auto(c) && slices.Equal(c.Hops, next.Hops) {
+				cfg.ProxyChains[i].AutoTCPOnly = next.AutoTCPOnly
+			}
+		}
+		return nil
+	})
+}
+
+// Caller holds opMu and has restored the last known good configuration.
+func (a *appRuntime) reapplyLive(ctx context.Context) error {
+	recoverCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+	defer cancel()
+	return a.reloadLive(recoverCtx, nil)
 }
 
 func (a *appRuntime) coreMode() string {
@@ -76,6 +129,8 @@ func (a *appRuntime) coreParams(settings configstore.CoreSettings) core.ConfigPa
 		EnabledAIApps:   cfg.EnabledAppIDs(),
 		TunEnabled:      (a == nil || !a.serverMode) && settings.TunEnabled,
 		TunStack:        settings.TunStack,
+		DNSMode:         settings.DNSMode,
+		StoreSelected:   settings.StoreSelected,
 		Chains:          cfg.ProxyChains,
 		AppRoutes:       coreAppRoutes(cfg.AppRoutes),
 		SiteRoutes:      cfg.SiteRoutes,

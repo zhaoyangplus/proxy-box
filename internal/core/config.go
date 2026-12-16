@@ -46,6 +46,8 @@ type ConfigParams struct {
 	EnabledAIApps   []string
 	TunEnabled      bool
 	TunStack        string
+	DNSMode         string
+	StoreSelected   *bool // nil uses the application default
 	AppRoutes       []AppRoute
 	SiteRoutes      []clashscript.SiteRoute
 	Chains          []clashscript.Chain
@@ -74,6 +76,18 @@ type ProviderSpec struct {
 	Enabled bool
 }
 
+// NodePrefix is part of the controller's node name only when multiple feeds are enabled.
+func (p ProviderSpec) NodePrefix(enabled int) string {
+	if enabled < 2 {
+		return ""
+	}
+	name := p.Name
+	if name == "" {
+		name = p.ID
+	}
+	return "[" + name + "] "
+}
+
 // Ports are the listeners a running core actually bound.
 type Ports struct {
 	Mixed       int
@@ -85,6 +99,11 @@ type Ports struct {
 // Render writes a mihomo config. Ports of 0 become the defaults.
 // Geo rules are emitted only when BypassCN and GeoReady are both true.
 func Render(params ConfigParams, providers []ProviderSpec) (string, error) {
+	return renderConfig(params, providers, "")
+}
+
+// Only controller requests may supply a provider key. Render is always disk-safe.
+func renderConfig(params ConfigParams, providers []ProviderSpec, providerKey string) (string, error) {
 	params, err := normalizeParams(params)
 	if err != nil {
 		return "", err
@@ -106,7 +125,11 @@ func Render(params ConfigParams, providers []ProviderSpec) (string, error) {
 	fmt.Fprintf(&b, "external-controller: %s\n", yamlSingle(fmt.Sprintf("127.0.0.1:%d", params.ControllerPort)))
 	fmt.Fprintf(&b, "secret: %s\n", yamlSingle(params.Secret))
 	writeDNSAndTUN(&b, params)
-	b.WriteString("profile:\n  store-selected: true\n")
+	storeSelected := true
+	if params.StoreSelected != nil {
+		storeSelected = *params.StoreSelected
+	}
+	fmt.Fprintf(&b, "profile:\n  store-selected: %t\n", storeSelected)
 	b.WriteString("listeners:\n")
 	custom, pins, err := customRouting(params)
 	if err != nil {
@@ -119,13 +142,13 @@ func Render(params ConfigParams, providers []ProviderSpec) (string, error) {
 		writeListener(&b, clashscript.DedicatedListenerName, params.AIDedicatedPort, true, mihomo.AIGroupName)
 	}
 	writeListener(&b, clashscript.SpeedTestListenerName, params.SpeedTestPort, false, clashscript.SpeedTestGroupName)
-	writeProviders(&b, enabled)
+	writeProviders(&b, enabled, providerKey)
 	plans, err := planChains(params.Chains, enabled)
 	if err != nil {
 		return "", err
 	}
 	for _, plan := range plans {
-		plan.writeProviders(&b)
+		plan.writeProviders(&b, providerKey)
 	}
 	writeGroups(&b, enabled, plans)
 	for _, plan := range plans {
@@ -206,6 +229,15 @@ func normalizeParams(p ConfigParams) (ConfigParams, error) {
 	default:
 		return p, fmt.Errorf("tun stack %q", p.TunStack)
 	}
+	dnsMode := strings.ToLower(strings.TrimSpace(p.DNSMode))
+	switch dnsMode {
+	case "":
+		p.DNSMode = "fake-ip"
+	case "fake-ip", "redir-host":
+		p.DNSMode = dnsMode
+	default:
+		return p, fmt.Errorf("unsupported TUN DNS mode %q", p.DNSMode)
+	}
 	return p, nil
 }
 
@@ -216,11 +248,13 @@ func writeDNSAndTUN(b *strings.Builder, p ConfigParams) {
 	}
 	b.WriteString("dns:\n")
 	b.WriteString("  enable: true\n")
-	b.WriteString("  enhanced-mode: fake-ip\n")
-	b.WriteString("  fake-ip-range: 198.18.0.1/16\n")
-	b.WriteString("  fake-ip-filter:\n")
-	for _, item := range []string{"*.lan", "*.local", "+.msftconnecttest.com", "+.msftncsi.com", "localhost.ptlogin2.qq.com", "time.*.com", "ntp.*.com", "+.stun.*.*", "+.stun.*.*.*"} {
-		fmt.Fprintf(b, "    - %s\n", yamlSingle(item))
+	fmt.Fprintf(b, "  enhanced-mode: %s\n", p.DNSMode)
+	if p.DNSMode == "fake-ip" {
+		b.WriteString("  fake-ip-range: 198.18.0.1/16\n")
+		b.WriteString("  fake-ip-filter:\n")
+		for _, item := range []string{"*.lan", "*.local", "+.msftconnecttest.com", "+.msftncsi.com", "localhost.ptlogin2.qq.com", "time.*.com", "ntp.*.com", "+.stun.*.*", "+.stun.*.*.*"} {
+			fmt.Fprintf(b, "    - %s\n", yamlSingle(item))
+		}
 	}
 	b.WriteString("  default-nameserver:\n    - 223.5.5.5\n    - 119.29.29.29\n")
 	b.WriteString("  nameserver:\n    - https://doh.pub/dns-query\n    - https://dns.alidns.com/dns-query\n")
@@ -284,23 +318,25 @@ func enabledProviders(in []ProviderSpec) ([]ProviderSpec, error) {
 	return out, nil
 }
 
-func writeProviders(b *strings.Builder, providers []ProviderSpec) {
+func writeProviderFile(b *strings.Builder, name, id, key string) {
+	fmt.Fprintf(b, "  %s:\n    type: file\n    path: providers/%s.txt\n", yamlSingle(name), id)
+	if key != "" {
+		fmt.Fprintf(b, "    age-secret-key: %s\n", yamlSingle(key))
+	}
+}
+
+func writeProviders(b *strings.Builder, providers []ProviderSpec, providerKey string) {
 	if len(providers) == 0 {
 		return
 	}
 	b.WriteString("proxy-providers:\n")
-	prefix := len(providers) > 1
 	for _, p := range providers {
-		fmt.Fprintf(b, "  %s:\n    type: file\n    path: providers/%s.txt\n", yamlSingle(p.ID), p.ID)
+		writeProviderFile(b, p.ID, p.ID, providerKey)
 		if p.Filter != "" {
 			fmt.Fprintf(b, "    filter: %s\n", yamlSingle(p.Filter))
 		}
-		if prefix {
-			name := p.Name
-			if name == "" {
-				name = p.ID
-			}
-			fmt.Fprintf(b, "    override:\n      additional-prefix: %s\n", yamlSingle("["+name+"] "))
+		if prefix := p.NodePrefix(len(providers)); prefix != "" {
+			fmt.Fprintf(b, "    override:\n      additional-prefix: %s\n", yamlSingle(prefix))
 		}
 	}
 }
@@ -437,7 +473,7 @@ func appRouteRule(route AppRoute, chains []clashscript.Chain) (string, bool) {
 	if strings.ContainsAny(route.AppRoot, "\r\n,") || strings.ContainsAny(route.ExeName, "\r\n,") {
 		return "", false
 	}
-	if route.MatchMode == "dir" && strings.TrimSpace(route.AppRoot) != "" {
+	if route.MatchMode == "dir" && strings.TrimSpace(route.AppRoot) != "" && !clashscript.SharedAppRoot(route.AppRoot) {
 		root := strings.TrimRight(route.AppRoot, `/\`)
 		pat := "(?i)^" + regexp.QuoteMeta(root) + `[\\/].*`
 		return "PROCESS-PATH-REGEX," + pat + "," + target, true

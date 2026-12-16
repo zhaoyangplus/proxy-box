@@ -27,24 +27,23 @@ type RawProcess struct {
 
 // DiscoveredApp is one application row.
 type DiscoveredApp struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	ExeName      string `json:"exeName"`
-	ExePath      string `json:"exePath"`
-	AppRoot      string `json:"appRoot"`
-	MatchMode    string `json:"matchMode"`
-	ProcessCount int    `json:"processCount"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	ExeName      string   `json:"exeName"`
+	ExePath      string   `json:"exePath"`
+	AppRoot      string   `json:"appRoot"`
+	MatchMode    string   `json:"matchMode"`
+	ProcessCount int      `json:"processCount"`
+	Executables  []string `json:"executables,omitempty"`
+	counts       map[string]int
+	paths        map[string]string
 	Running      bool   `json:"running"`
 	BuiltinID    string `json:"builtinId,omitempty"`
 }
 
 // Aggregate groups processes for goos. goos is windows, darwin, or linux.
 func Aggregate(goos string, procs []RawProcess) []DiscoveredApp {
-	type bucket struct {
-		app DiscoveredApp
-	}
-	order := []string{}
-	groups := map[string]*bucket{}
+	groups := map[string]*DiscoveredApp{}
 	for _, proc := range procs {
 		path := strings.TrimSpace(proc.Path)
 		name := strings.TrimSpace(proc.Name)
@@ -63,10 +62,12 @@ func Aggregate(goos string, procs []RawProcess) []DiscoveredApp {
 		if mode == "name" {
 			key = "name\x00" + strings.ToLower(exe)
 		}
-		got := groups[key]
-		if got == nil {
+		app := groups[key]
+		if app == nil {
 			id := stableID(exe, root, mode)
-			got = &bucket{app: DiscoveredApp{
+			app = &DiscoveredApp{
+				counts:    make(map[string]int),
+				paths:     make(map[string]string),
 				ID:        id,
 				Name:      displayName(exe),
 				ExeName:   exe,
@@ -75,18 +76,29 @@ func Aggregate(goos string, procs []RawProcess) []DiscoveredApp {
 				MatchMode: mode,
 				Running:   true,
 				BuiltinID: builtinID(goos, exe),
-			}}
-			groups[key] = got
-			order = append(order, key)
+			}
+			groups[key] = app
 		}
-		got.app.ProcessCount++
-		if got.app.ExePath == "" {
-			got.app.ExePath = path
+		app.ProcessCount++
+		member := strings.ToLower(exe)
+		app.counts[member]++
+		if app.paths[member] == "" {
+			app.paths[member] = path
+		}
+		if app.counts[member] == 1 {
+			app.Executables = append(app.Executables, exe)
+		}
+		if app.ExePath == "" || preferExecutable(root, exe, app.ExeName) {
+			app.Name = displayName(exe)
+			app.ExeName = exe
+			app.ExePath = path
+			app.BuiltinID = builtinID(goos, exe)
 		}
 	}
-	out := make([]DiscoveredApp, 0, len(order))
-	for _, key := range order {
-		out = append(out, groups[key].app)
+	out := make([]DiscoveredApp, 0, len(groups))
+	for _, app := range groups {
+		sort.Strings(app.Executables)
+		out = append(out, *app)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		ni := strings.ToLower(out[i].Name)
@@ -97,6 +109,19 @@ func Aggregate(goos string, procs []RawProcess) []DiscoveredApp {
 		return out[i].ID < out[j].ID
 	})
 	return out
+}
+
+// Prefer the executable named after its installation folder to an updater or helper.
+func preferExecutable(root, candidate, current string) bool {
+	base := strings.TrimSuffix(strings.ToLower(filepath.Base(root)), ".app")
+	matches := func(exe string) bool { return strings.ToLower(displayName(exe)) == base }
+	if matches(candidate) != matches(current) {
+		return matches(candidate)
+	}
+	if len(candidate) != len(current) {
+		return len(candidate) < len(current)
+	}
+	return candidate < current
 }
 
 // FromPath classifies one executable the user picked.
@@ -118,52 +143,101 @@ func FromPath(goos, exePath string) (DiscoveredApp, error) {
 	return apps[0], nil
 }
 
-// Merge keeps saved routes that are not running and overlays saved policy fields.
+// Merge uses the saved match scope even if process permissions have changed.
+// A process previously known by name can now be part of a directory group.
 func Merge(running []DiscoveredApp, saved []configstore.AppRouteRule) []DiscoveredApp {
-	byID := map[string]int{}
-	byDir := map[string]int{}
-	out := append([]DiscoveredApp(nil), running...)
-	for i := range out {
-		byID[out[i].ID] = i
-		if out[i].MatchMode == "dir" && out[i].AppRoot != "" {
-			byDir[stableID("", out[i].AppRoot, "dir")] = i
+	if len(saved) == 0 {
+		return running
+	}
+	byName := map[string]*DiscoveredApp{}
+	reserved := map[string]bool{}
+	rows := make([]DiscoveredApp, len(saved))
+	for i, rule := range saved {
+		reserved[rule.ID] = true
+		rows[i] = DiscoveredApp{ID: rule.ID, Name: rule.Name, ExeName: rule.ExeName, AppRoot: rule.AppRoot,
+			MatchMode: rule.MatchMode, BuiltinID: builtinID(runtime.GOOS, rule.ExeName)}
+		if rule.MatchMode == "name" {
+			byName[strings.ToLower(rule.ExeName)] = &rows[i]
 		}
 	}
-	for _, rule := range saved {
-		idx, ok := byID[rule.ID]
-		if !ok && rule.MatchMode == "dir" && rule.AppRoot != "" {
-			// Older IDs were derived from whichever process was scanned first.
-			idx, ok = byDir[stableID("", rule.AppRoot, "dir")]
-			if ok {
-				out[idx].ID = rule.ID
+	var out []DiscoveredApp
+	for _, live := range running {
+		dirMatched := false
+		for i, rule := range saved {
+			if rule.MatchMode != "dir" || rule.AppRoot == "" {
+				continue
 			}
+			root := strings.ToLower(filepath.Clean(rule.AppRoot))
+			inDir := strings.HasPrefix(strings.ToLower(filepath.Clean(live.ExePath)), root+string(filepath.Separator))
+			if !inDir && !(live.MatchMode == "dir" && strings.EqualFold(filepath.Clean(live.AppRoot), root)) {
+				continue
+			}
+			row := &rows[i]
+			row.Running = live.Running
+			row.ProcessCount += live.ProcessCount
+			row.Executables = append(row.Executables, live.Executables...)
+			if row.ExePath == "" || strings.EqualFold(row.ExeName, live.ExeName) {
+				row.ExePath = live.ExePath
+			}
+			if row.ExeName == "" {
+				row.ExeName, row.BuiltinID = live.ExeName, live.BuiltinID
+			}
+			if row.Name == "" {
+				row.Name = live.Name
+			}
+			dirMatched = true
 		}
-		if ok {
-			if rule.Name != "" {
-				out[idx].Name = rule.Name
+		members := live.Executables
+		if len(members) == 0 {
+			members = []string{live.ExeName}
+		}
+		var remaining []string
+		for _, exe := range members {
+			key := strings.ToLower(exe)
+			row := byName[key]
+			if row == nil {
+				remaining = append(remaining, exe)
+				continue
 			}
-			if rule.ExeName != "" {
-				out[idx].ExeName = rule.ExeName
+			n := live.counts[key]
+			if len(members) == 1 {
+				n = live.ProcessCount
 			}
-			if rule.AppRoot != "" {
-				out[idx].AppRoot = rule.AppRoot
+			row.ProcessCount += n
+			row.Running = row.Running || live.Running
+			row.Executables = []string{row.ExeName}
+			if row.Name == "" {
+				row.Name = displayName(exe)
 			}
-			if rule.MatchMode != "" {
-				out[idx].MatchMode = rule.MatchMode
+			if row.ExePath == "" {
+				row.ExePath = live.paths[key]
+				if row.ExePath == "" && strings.EqualFold(exe, live.ExeName) {
+					row.ExePath = live.ExePath
+				}
 			}
+			live.ProcessCount -= n
+		}
+		if dirMatched || len(remaining) == 0 {
 			continue
 		}
-		out = append(out, DiscoveredApp{
-			ID:        rule.ID,
-			Name:      rule.Name,
-			ExeName:   rule.ExeName,
-			AppRoot:   rule.AppRoot,
-			MatchMode: rule.MatchMode,
-			Running:   false,
-			BuiltinID: builtinID(runtime.GOOS, rule.ExeName),
-		})
+		if len(remaining) != len(members) {
+			live.Executables = remaining
+			live.ExeName = remaining[0]
+			for _, exe := range remaining[1:] {
+				if preferExecutable(live.AppRoot, exe, live.ExeName) {
+					live.ExeName = exe
+				}
+			}
+			live.ExePath = live.paths[strings.ToLower(live.ExeName)]
+			live.Name = displayName(live.ExeName)
+			live.BuiltinID = builtinID(runtime.GOOS, live.ExeName)
+		}
+		if reserved[live.ID] {
+			live.ID = hashedName(live.ExeName)
+		}
+		out = append(out, live)
 	}
-	return out
+	return append(out, rows...)
 }
 
 func dropped(goos, name, path string) bool {
@@ -193,8 +267,7 @@ func dropped(goos, name, path string) bool {
 		if lowPath == "" {
 			return true
 		}
-		if strings.HasPrefix(lowPath, "/usr/lib/") ||
-			strings.HasPrefix(lowPath, "/lib/") ||
+		if strings.HasPrefix(lowPath, "/lib/") ||
 			strings.HasPrefix(lowPath, "/sbin/") ||
 			strings.HasPrefix(lowPath, "/usr/sbin/") ||
 			strings.Contains(base, "systemd") ||
@@ -206,8 +279,8 @@ func dropped(goos, name, path string) bool {
 }
 
 func windowsDropped(base, lowPath string) bool {
-	// Kernel and protected SYSTEM processes return an empty image path to normal users.
-	if lowPath == "" {
+	// A normal user may only have the executable name of an elevated app.
+	if lowPath == "" && !strings.HasSuffix(base, ".exe") {
 		return true
 	}
 	switch base {
@@ -225,11 +298,8 @@ func windowsDropped(base, lowPath string) bool {
 		return true
 	}
 	for _, part := range []string{
-		"/windows/",
 		"/programdata/microsoft/",
 		"/microsoft/edgewebview/",
-		"/windowsapps/microsoft.",
-		"/windowsapps/microsoftwindows.",
 	} {
 		if strings.Contains(lowPath, part) {
 			return true
@@ -239,6 +309,9 @@ func windowsDropped(base, lowPath string) bool {
 }
 
 func classify(goos, path string) (root, mode string) {
+	if path == "" {
+		return "", "name"
+	}
 	clean := filepath.Clean(path)
 	switch goos {
 	case "windows":
@@ -256,10 +329,13 @@ func classifyWindows(path string) (string, string) {
 	}
 	dir := filepath.Dir(path)
 	low := strings.ToLower(filepath.ToSlash(dir))
-	if windowsLoose(low, dir) {
+	if strings.Contains(low+"/", "/windows/") {
 		return dir, "name"
 	}
 	for {
+		if clashscript.SharedAppRoot(dir) {
+			return filepath.Dir(path), "name"
+		}
 		base := strings.ToLower(filepath.Base(dir))
 		parent := filepath.Dir(dir)
 		if parent == dir {
@@ -275,16 +351,6 @@ func classifyWindows(path string) (string, string) {
 		return filepath.Dir(path), "name"
 	}
 	return dir, "dir"
-}
-
-func windowsLoose(lowSlash, dir string) bool {
-	if strings.HasSuffix(lowSlash, "/desktop") || strings.HasSuffix(lowSlash, "/downloads") {
-		return true
-	}
-	vol := filepath.VolumeName(dir)
-	rest := strings.TrimPrefix(dir, vol)
-	rest = strings.Trim(rest, `/\`)
-	return rest == ""
 }
 
 func classifyDarwin(path string) (string, string) {
@@ -314,7 +380,7 @@ func classifyLinux(path string) (string, string) {
 	low := strings.ToLower(slash)
 	dir := filepath.ToSlash(filepath.Dir(path))
 	lowDir := strings.ToLower(dir)
-	for _, bin := range []string{"/usr/bin", "/usr/local/bin", "/bin"} {
+	for _, bin := range []string{"/usr/bin", "/usr/local/bin", "/bin", "/usr/lib", "/usr/local/lib", "/opt"} {
 		if lowDir == bin {
 			return dir, "name"
 		}
@@ -353,13 +419,15 @@ func stableID(exe, root, mode string) string {
 	}
 	base := strings.ToLower(displayName(exe))
 	id := strings.Trim(idRe.ReplaceAllString(base, "_"), "_")
-	if id == "" {
-		id = "app"
-	}
-	if len(id) > 48 {
-		id = id[:48]
+	if id == "" || id != base || len(id) > 48 || (filepath.Ext(exe) != "" && !strings.EqualFold(filepath.Ext(exe), ".exe")) {
+		return hashedName(exe)
 	}
 	return id
+}
+
+func hashedName(exe string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(exe)))
+	return "exe_" + hex.EncodeToString(sum[:12])
 }
 
 func builtinID(goos, exe string) string {

@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
@@ -59,6 +60,68 @@ func TestAppRoutesAndTunAPI(t *testing.T) {
 	}
 }
 
+func TestLegacySharedFolderUsesNameOnly(t *testing.T) {
+	got := configstore.NormalizeAppRoutes([]configstore.AppRouteRule{
+		{ID: "legacy", MatchMode: "dir", AppRoot: `C:\Users\review`, ExeName: "Editor.exe", Policy: "dedicated", Enabled: true},
+		{ID: "no_exe", MatchMode: "dir", AppRoot: `C:\Users\review\AppData\Local`, Policy: "direct", Enabled: true},
+	})
+	if len(got) != 1 || got[0].ID != "legacy" || got[0].MatchMode != "name" || got[0].AppRoot != "" || got[0].ExeName != "Editor.exe" || !got[0].Enabled {
+		t.Fatalf("unsafe legacy rules: %+v", got)
+	}
+}
+
+func TestCanceledTunChangeRestoresCoreUnlessStopped(t *testing.T) {
+	for _, stop := range []bool{false, true} {
+		t.Run(map[bool]string{false: "disconnect", true: "stop"}[stop], func(t *testing.T) {
+			useTempConfig(t)
+			if err := configstore.UpdateCoreSettings(func(s *configstore.CoreSettings) error {
+				s.Enabled = true
+				s.TunEnabled = false
+				s.TunStack = "system"
+				s.BypassCN = false
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			fc := &fakeCore{running: true}
+			calls := 0
+			stopped := make(chan error, 1)
+			rt := &appRuntime{core: fc, serverMode: true, tunReady: func() bool { return true }, proxyURLs: func() []string { return nil }}
+			rt.ensureBinary = func(start context.Context, _ string, _ []string, _ core.ProgressFunc) (string, error) {
+				calls++
+				if calls == 1 {
+					if stop {
+						go func() { stopped <- rt.stopCore(true) }()
+						select {
+						case <-start.Done():
+						case <-time.After(3 * time.Second):
+							t.Fatal("stop did not cancel startup")
+						}
+					} else {
+						cancel()
+					}
+				}
+				return "mihomo", start.Err()
+			}
+			err := rt.applyTun(ctx, true, "gvisor")
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("change: %v", err)
+			}
+			if stop {
+				if err := <-stopped; err != nil {
+					t.Fatal(err)
+				}
+			}
+			settings, err := configstore.LoadCoreSettings()
+			if err != nil || settings.TunEnabled || settings.TunStack != "system" || fc.running == stop || settings.Enabled == stop || stop && calls != 1 || !stop && calls != 2 {
+				t.Fatalf("calls=%d running=%v enabled=%v tun=%v stack=%s err=%v", calls, fc.running, settings.Enabled, settings.TunEnabled, settings.TunStack, err)
+			}
+		})
+	}
+}
+
 func TestNormalizeAppRoutes(t *testing.T) {
 	got := configstore.NormalizeAppRoutes([]configstore.AppRouteRule{
 		{ID: "Windsurf", Policy: "dedicated", MatchMode: "", Enabled: true},
@@ -69,6 +132,34 @@ func TestNormalizeAppRoutes(t *testing.T) {
 	})
 	if len(got) != 2 || got[0].ID != "windsurf" || got[0].MatchMode != "dir" || got[1].ID != "direct_app" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestTunStatusUsesLiveCoreInsteadOfPreference(t *testing.T) {
+	useTempConfig(t)
+	if err := configstore.UpdateCoreSettings(func(s *configstore.CoreSettings) error { s.TunEnabled = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		body          string
+		known, active bool
+	}{
+		{`{"tun":{"enable":false}}`, true, false},
+		{`{"tun":{"enable":true}}`, true, true},
+		{`{}`, false, false},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/configs" {
+				t.Error(r.URL.Path)
+			}
+			w.Write([]byte(tc.body))
+		}))
+		rt := &appRuntime{coreDir: t.TempDir(), core: &fakeCore{running: true, ports: core.Ports{Controller: mustPort(t, srv.URL)}}}
+		got := rt.tunStatus()
+		srv.Close()
+		if got["activeKnown"] != tc.known || got["active"] != tc.active || got["enabled"] != true {
+			t.Fatalf("status %+v", got)
+		}
 	}
 }
 

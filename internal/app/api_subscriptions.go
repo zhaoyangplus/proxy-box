@@ -22,6 +22,8 @@ var subIDRe = regexp.MustCompile(`^[a-z0-9_-]+$`)
 
 type subsResponse struct {
 	Subscriptions []configstore.Subscription `json:"subscriptions"`
+	Protected     bool                       `json:"protected,omitempty"`
+	Locked        bool                       `json:"locked,omitempty"`
 }
 
 type subUpdateItem struct {
@@ -29,19 +31,6 @@ type subUpdateItem struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
 }
-
-// subPersistError means the subscription file could not be saved.
-// The download error is separate so a batch update can continue.
-type subPersistError struct{ err error }
-
-func (e *subPersistError) Error() string {
-	if e == nil || e.err == nil {
-		return "保存订阅失败"
-	}
-	return e.err.Error()
-}
-
-func (e *subPersistError) Unwrap() error { return e.err }
 
 type subsUpdateResponse struct {
 	Subscriptions []configstore.Subscription `json:"subscriptions"`
@@ -54,14 +43,19 @@ type subResponse struct {
 }
 
 func (a *appRuntime) handleSubs(rw http.ResponseWriter, r *http.Request) {
+	rw.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
 		subs, err := configstore.LoadSubscriptions()
+		if errors.Is(err, configstore.ErrSubscriptionsLocked) {
+			web.WriteJSON(rw, http.StatusOK, subsResponse{Subscriptions: []configstore.Subscription{}, Protected: true, Locked: true})
+			return
+		}
 		if err != nil {
 			writeUserErr(rw, err)
 			return
 		}
-		web.WriteJSON(rw, http.StatusOK, subsResponse{Subscriptions: subs})
+		web.WriteJSON(rw, http.StatusOK, subsResponse{Subscriptions: subscriptionViews(subs), Protected: configstore.SubscriptionProtectionEnabled()})
 	case http.MethodPost:
 		a.createSub(rw, r)
 	case http.MethodPut:
@@ -124,7 +118,7 @@ func (a *appRuntime) createSub(rw http.ResponseWriter, r *http.Request) {
 		writeUserErr(rw, err)
 		return
 	}
-	web.WriteJSON(rw, http.StatusOK, subResponse{OK: true, Subscription: sub})
+	web.WriteJSON(rw, http.StatusOK, subResponse{OK: true, Subscription: subscriptionView(sub)})
 }
 
 func (a *appRuntime) updateSubFields(rw http.ResponseWriter, r *http.Request) {
@@ -207,7 +201,7 @@ func (a *appRuntime) updateSubFields(rw http.ResponseWriter, r *http.Request) {
 		var result subscription.UpdateResult
 		result, data, err = subscription.Fetch(r.Context(), sub, a.candidateProxies())
 		if err != nil {
-			writeUserErr(rw, err)
+			writeUserErr(rw, safeSubscriptionError(err))
 			return
 		}
 		sub.NodeCount, sub.Usage, sub.UpdatedAt, sub.LastError = result.NodeCount, result.Usage, time.Now(), ""
@@ -218,7 +212,7 @@ func (a *appRuntime) updateSubFields(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.noteProviderCounts(r.Context())
-	web.WriteJSON(rw, http.StatusOK, subResponse{OK: true, Subscription: sub})
+	web.WriteJSON(rw, http.StatusOK, subResponse{OK: true, Subscription: subscriptionView(sub)})
 }
 
 func (a *appRuntime) deleteSub(rw http.ResponseWriter, r *http.Request) {
@@ -258,7 +252,7 @@ func (a *appRuntime) deleteSub(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.reloadLive(r.Context(), nil); err != nil {
-		writeUserErr(rw, errors.Join(err, configstore.SaveSubscriptions(oldSubs)))
+		writeUserErr(rw, errors.Join(err, a.restoreSubscriptions(r.Context(), oldSubs, nil)))
 		return
 	}
 	_ = os.Remove(filepath.Join(a.coreDir, "providers", id+".txt"))
@@ -269,6 +263,7 @@ func (a *appRuntime) deleteSub(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (a *appRuntime) handleSubsUpdate(rw http.ResponseWriter, r *http.Request) {
+	rw.Header().Set("Cache-Control", "no-store")
 	if r.Method != http.MethodPost {
 		writeUserErr(rw, errors.New("请使用 POST"))
 		return
@@ -299,54 +294,45 @@ func (a *appRuntime) handleSubsUpdate(rw http.ResponseWriter, r *http.Request) {
 		writeUserErr(rw, errors.New("没有启用的订阅"))
 		return
 	}
-	updated := make([]configstore.Subscription, 0, len(targets))
-	results := make([]subUpdateItem, 0, len(targets))
+	downloads := make([]*subDownload, 0, len(targets))
 	for _, sub := range targets {
 		done := a.beginSub(sub.ID)
 		if done == nil {
-			if id != "" {
-				writeUserErr(rw, errors.New("订阅正在更新"))
-				return
-			}
-			results = append(results, subUpdateItem{ID: sub.ID, OK: false, Error: "订阅正在更新"})
+			downloads = append(downloads, &subDownload{sub: sub, err: errors.New("订阅正在更新"), skipped: true})
 			continue
 		}
-		next, upErr := a.updateSubscription(r.Context(), sub)
-		done()
-		if upErr != nil {
-			var persist *subPersistError
-			if errors.As(upErr, &persist) {
-				writeUserErr(rw, upErr)
-				return
-			}
-			if id != "" {
-				writeUserErr(rw, upErr)
-				return
-			}
-			results = append(results, subUpdateItem{ID: sub.ID, OK: false, Error: next.LastError})
-			continue
-		}
-		updated = append(updated, next)
-		results = append(results, subUpdateItem{ID: sub.ID, OK: true})
+		defer done() // keep this subscription reserved through the batch commit
+		downloads = append(downloads, a.fetchSubscription(r.Context(), sub))
 	}
-	if id == "" && len(updated) == 0 {
-		subs, err = configstore.LoadSubscriptions()
-	} else {
-		subs, err = a.reloadSubs(r.Context())
+	if err := a.publishDownloads(r.Context(), downloads); err != nil {
+		writeUserErr(rw, err)
+		return
 	}
+	subs, err = configstore.LoadSubscriptions()
 	if err != nil {
 		writeUserErr(rw, err)
 		return
 	}
 	if id != "" {
-		if idx := subIndex(subs, id); idx >= 0 {
-			web.WriteJSON(rw, http.StatusOK, subResponse{OK: true, Subscription: subs[idx]})
+		if err := downloads[0].err; err != nil {
+			writeUserErr(rw, err)
 			return
 		}
-		web.WriteJSON(rw, http.StatusOK, subsResponse{Subscriptions: updated})
+		if idx := subIndex(subs, id); idx >= 0 {
+			web.WriteJSON(rw, http.StatusOK, subResponse{OK: true, Subscription: subscriptionView(subs[idx])})
+			return
+		}
+		writeUserErr(rw, errors.New("订阅已删除"))
 		return
 	}
-	web.WriteJSON(rw, http.StatusOK, subsUpdateResponse{Subscriptions: subs, Results: results})
+	results := make([]subUpdateItem, 0, len(downloads))
+	for _, d := range downloads {
+		if d.skipped && d.err == nil {
+			d.err = errors.New("订阅已删除")
+		}
+		results = append(results, subUpdateItem{ID: d.sub.ID, OK: d.err == nil, Error: publicErr(d.err)})
+	}
+	web.WriteJSON(rw, http.StatusOK, subsUpdateResponse{Subscriptions: subscriptionViews(subs), Results: results})
 }
 
 func validateSubURL(raw string) error {

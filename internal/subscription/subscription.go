@@ -49,7 +49,7 @@ func Update(ctx context.Context, sub configstore.Subscription, proxyURLs []strin
 	if err != nil {
 		return UpdateResult{}, err
 	}
-	if err := configstore.WriteAtomic(filepath.Join(providersDir, sub.ID+".txt"), data); err != nil {
+	if err := configstore.WriteProvider(filepath.Join(providersDir, sub.ID+".txt"), data); err != nil {
 		return UpdateResult{}, err
 	}
 	return result, nil

@@ -228,14 +228,7 @@ func startSubScheduler(a *appRuntime) *subScheduler {
 	}
 	s := newSubScheduler(flight)
 	s.load = configstore.LoadSubscriptions
-	s.update = func(ctx context.Context, sub configstore.Subscription) (configstore.Subscription, error) {
-		next, err := a.updateSubscription(ctx, sub)
-		if err != nil {
-			return next, err
-		}
-		_, _ = a.reloadSubs(ctx)
-		return next, nil
-	}
+	s.update = a.updateSubscription
 	s.after = a.broadcastSubs
 	s.Start()
 	return s

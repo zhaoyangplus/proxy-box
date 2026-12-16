@@ -19,7 +19,9 @@ test("app route filters, redesigned layout, and escaping stay clean", function (
   assert.equal(T.configuredCount(apps), 2);
 
   const html = T.pageHTML([], { apps: apps, tun: { enabled: false, serviceInstalled: true, serviceRunning: true }, filter: "all" });
-  assert.match(html, /免 TUN 精准模式/);
+  assert.match(html, /TUN 已关闭/);
+  assert.match(html, /只有发到本机代理端口/);
+  assert.match(html, /专属通道的节点/);
   assert.match(html, /服务运行中/);
   assert.match(html, /卸载服务/);
   assert.equal(html.includes("安装服务"), false);
@@ -64,4 +66,20 @@ test("TUN preference alone does not claim active interception", function () {
   state.tun.active = true;
   assert.notEqual(before, T.routingSignature(state));
   assert.match(T.pageHTML([], state), /虚拟网卡已接管/);
+});
+
+test("routing separates service state, live interception and selected exit", () => {
+  const app = {id:"suite", name:"Suite", exeName:"Suite.exe", executables:["Suite.exe","helper.exe"], running:true};
+  assert.deepEqual(T.filterApps([app],"HELPER","running"),[app]);
+  const state = { apps:[app], core:{running:true, mode:"global"}, tun:{enabled:false,active:false,serviceKnown:true,serviceInstalled:true,serviceRunning:false,ready:false} };
+  const html = T.pageHTML([],state);
+  assert.match(html,/服务已安装，未运行/);
+  assert.match(html,/修复服务/);
+  assert.match(html,/切换到「规则分流」/);
+  assert.match(html,/helper.exe/);
+  state.tun = {error:true};
+  assert.doesNotMatch(T.pageHTML([],state), /服务未安装/);
+  assert.match(T.pageHTML([],state), /重新检测/);
+  state.tun = {enabled:false,mode:"setcap",serviceKnown:true,ready:true};
+  assert.match(T.pageHTML([],state), /网络权限已授予/);
 });

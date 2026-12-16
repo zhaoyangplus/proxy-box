@@ -3,6 +3,7 @@
 package tunservice
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -50,6 +51,32 @@ var (
 )
 
 func InstallPlan(string) (string, error) { return "service", nil }
+
+// Only query status. Opening the manager with full access fails for normal users.
+func serviceStatus(_ context.Context) Status {
+	st := Status{Mode: "service"}
+	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return st
+	}
+	defer windows.CloseServiceHandle(scm)
+	name, err := windows.UTF16PtrFromString(ServiceName)
+	if err != nil {
+		return st
+	}
+	handle, err := windows.OpenService(scm, name, windows.SERVICE_QUERY_STATUS)
+	if err != nil {
+		st.Known = errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST)
+		return st
+	}
+	service := mgr.Service{Name: ServiceName, Handle: handle}
+	defer service.Close()
+	st.Installed = true
+	status, err := service.Query()
+	st.Known = err == nil
+	st.Running = err == nil && status.State == svc.Running
+	return st
+}
 
 func Install(coreDir string) error {
 	if err := os.MkdirAll(coreDir, 0o755); err != nil {

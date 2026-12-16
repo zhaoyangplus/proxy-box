@@ -8,6 +8,9 @@
   var routeQuery = "";
   var routeFilter = "all";
   var tunBusy = false;
+  var scanError = "";
+  var scanGen = 0, tunGen = 0, refreshTimer;
+  var saving = 0;
   var section = "apps";
   var sites = [];
   var siteError = "";
@@ -75,6 +78,8 @@
     if (!rootEl || PB.current() !== "tools") return;
     var routeState = {
       server: PB.server,
+      core: PB.state.core,
+      scanError: scanError,
       apps: appsList().map(flagPin),
       sections: PB.policy ? PB.policy.sections(section) : "",
       tun: (PB.state && PB.state.tun) || {},
@@ -135,34 +140,48 @@
   function saveRoute(app, policy) {
     if (!app || !app.id) return Promise.resolve();
     var prev = appsList().slice();
+    ++scanGen;
+    saving++;
     PB.state.appRoutes = prev.map(function (item) {
       if (!item || item.id !== app.id) return item;
       return Object.assign({}, item, { policy: policy, enabled: policy !== "default" });
     });
     show();
     return PB.api("POST", "/api/apps/routes", L.routePayload(app, policy)).then(function () {
-      return PB.api("GET", "/api/apps/discover");
-    }).then(function (res) {
-      if (res && res.apps) PB.state.appRoutes = res.apps;
-      show();
+      if (policy === "dedicated") {
+        var core = PB.state.core || {};
+        var tun = PB.state.tun || {};
+        var hint = "使用代理端口的新连接将走专属通道";
+        if (core.running === false) hint = "启动内核后生效";
+        else if (core.mode && core.mode !== "rule") hint = "切换到「规则分流」后生效";
+        else if (tun.active) hint = "TUN 接管的匹配连接将走专属通道";
+        else if (tun.activeKnown === false || tun.error) hint = "请在实时连接中确认实际出口";
+        PB.toast("已设为专属 · " + hint, "info");
+      }
+      return refreshApps(false);
     }).catch(function (err) {
       PB.state.appRoutes = prev;
       show();
       PB.toast((err && err.message) || "保存分流规则失败", { tone: "err" });
-    });
+    }).finally(function () { saving--; });
   }
 
   function refreshApps(notify) {
     if (!PB.api) return Promise.resolve();
+    var generation = ++scanGen;
     var btn = typeof document !== "undefined" ? document.getElementById("rtRefresh") : null;
     if (btn) btn.disabled = true;
     return PB.api("GET", "/api/apps/discover").then(function (res) {
+      if (generation !== scanGen) return;
+      scanError = res.scanIncomplete ? "部分进程读取失败，列表可能不完整。" : "";
       PB.state.appRoutes = (res && res.apps) || [];
       checkTargets();
       show();
-      if (notify) PB.toast("已刷新运行中的应用", { tone: "info" });
+      if (notify && !scanError) PB.toast("已刷新运行中的应用", { tone: "info" });
     }).catch(function (err) {
-      if (notify) PB.toast((err && err.message) || "刷新进程失败", { tone: "err" });
+      if (generation !== scanGen) return;
+      scanError = "未能刷新进程，请重试。";
+      show();
     }).then(function () {
       var again = typeof document !== "undefined" ? document.getElementById("rtRefresh") : null;
       if (again) again.disabled = false;
@@ -244,21 +263,33 @@
   }
 
   function refreshTunState() {
-    if (PB.server) return Promise.resolve();
+    if (PB.server || tunBusy) return Promise.resolve();
+    var generation = ++tunGen;
     return PB.api("GET", "/api/tun/status").then(function (res) {
-      PB.state.tun = res || {};
+      if (generation !== tunGen || tunBusy) return;
+      PB.state.tun = res;
       show();
-    }).catch(function () {});
+    }).catch(function () {
+      if (generation !== tunGen || tunBusy) return;
+      PB.state.tun = { error: true };
+      show();
+    });
+  }
+
+  function reportTun(res) {
+    var warning = res.activeKnown === false || (res.enabled && !res.active);
+    PB.toast(res.message || (res.active ? "TUN 已开启" : "TUN 已关闭"), warning ? "warn" : "ok");
   }
 
   function setTunEnabled(next, stack) {
+    ++tunGen;
     tunBusy = true;
     show();
     return PB.api("POST", "/api/tun/set", { enabled: next, stack: stack || "mixed" }).then(function (res) {
       PB.state.tun = res || {};
       tunBusy = false;
       show();
-      PB.toast(next ? (res.active === false ? "TUN 将在启动内核后生效" : "TUN 全协议接管已开启") : "已切换为免 TUN 精准模式", { tone: next ? "ok" : "info" });
+      reportTun(res);
       return syncAfterTun();
     }).catch(function (err) {
       tunBusy = false;
@@ -269,13 +300,14 @@
   }
 
   function installTunService() {
+    ++tunGen;
     tunBusy = true;
     show();
     return PB.api("POST", "/api/tun/service/install", {}).then(function (res) {
       PB.state.tun = res || {};
       tunBusy = false;
       show();
-      PB.toast("TUN 后台服务已安装", { tone: "ok" });
+      PB.toast(res.ready ? "TUN 权限已就绪" : "操作完成，尚未确认服务就绪", res.ready ? "ok" : "warn");
     }).catch(function (err) {
       tunBusy = false;
       show();
@@ -285,6 +317,7 @@
 
   function uninstallTunService() {
     var run = function () {
+      ++tunGen;
       tunBusy = true;
       show();
       return PB.api("POST", "/api/tun/service/uninstall", {}).then(function (res) {
@@ -322,15 +355,19 @@
       PB.policy.siteAction(act, sites[Number(actEl.getAttribute("data-index"))], loadSites);
       return;
     }
+    if (act === "route-monitor") return PB.goTab("monitor");
+    if (act === "tun-refresh") return refreshTunState();
     if (act === "tun-toggle") {
       if (tunBusy) return;
       var tun = (PB.state && PB.state.tun) || {};
-      if (!tun.serviceInstalled && !tun.enabled) {
+      var ready = tun.ready == null ? tun.serviceRunning : tun.ready;
+      if (!ready && !tun.enabled && !tun.active) {
         PB.confirmSheet({
-          title: "安装并开启 TUN 服务？",
-          okLabel: "安装并开启",
-          body: "首次开启 TUN 需要一次系统授权来安装轻量后台服务，之后随时开关不再重复弹窗。",
+          title: tun.serviceInstalled ? "修复服务并开启 TUN？" : "授权并开启 TUN？",
+          okLabel: "继续",
+          body: "需要系统授权。开启后，忽略系统代理的应用也可以按规则分流。切换时会重启正在运行的内核。",
           onOk: function () {
+            ++tunGen;
             tunBusy = true;
             show();
             return PB.api("POST", "/api/tun/service/install", {}).then(function () {
@@ -339,7 +376,7 @@
               PB.state.tun = res || {};
               tunBusy = false;
               show();
-              PB.toast(res.active === false ? "TUN 将在启动内核后生效" : "TUN 全协议接管已开启", { tone: "ok" });
+              reportTun(res);
               return syncAfterTun();
             }).catch(function (err) {
               tunBusy = false;
@@ -352,7 +389,7 @@
         });
         return;
       }
-      setTunEnabled(!tun.enabled, tun.stack || "mixed");
+      setTunEnabled(!(tun.enabled || tun.active), tun.stack || "mixed");
       return;
     }
     if (act === "tun-install") {
@@ -377,6 +414,7 @@
       return;
     }
     if (act === "route-refresh") {
+      refreshTunState();
       refreshApps(true);
       return;
     }
@@ -396,7 +434,7 @@
       var node = event.target && event.target.closest ? event.target : null;
       if (!node || !node.closest) return;
       if (node.closest("#siteAdd")) PB.policy.editSite(null,"",loadSites);
-      else if (node.closest("#rtRefresh")) refreshApps(true);
+      else if (node.closest("#rtRefresh")) { refreshApps(true); refreshTunState(); }
       else if (node.closest("#rtAdd")) addApp();
     };
   }
@@ -405,8 +443,22 @@
     enter: function (root) {
       rootEl = root;
       root.onclick = onClick;
+      if (!PB.server) PB.state.tun = {};
+      if (document.visibilityState) {
+        clearInterval(refreshTimer);
+        refreshTimer = setInterval(function () {
+          if (PB.current() !== "tools" || section !== "apps" || document.hidden || tunBusy || saving) return;
+          if (rootEl.contains(document.activeElement) && document.activeElement.matches("input")) return;
+          refreshApps(false);
+          refreshTunState();
+        }, 5000);
+      }
       switchSection(section);
       loadRouting();
+    },
+    leave: function () {
+      clearInterval(refreshTimer);
+      rootEl = null;
     },
     onSSE: function (msg) {
       if (!msg || PB.current() !== "tools") return;
@@ -419,7 +471,10 @@
     },
     onCore: function (core) {
       var running = !!(core && core.running);
-      if (wasRunning !== running) checkTargets();
+      if (wasRunning !== running) {
+        checkTargets();
+        if (PB.current() === "tools") refreshTunState();
+      }
       wasRunning = running;
       show();
     }
@@ -430,10 +485,7 @@
     document.addEventListener("DOMContentLoaded", function () {
       if (PB.api) {
         loadSites();
-        PB.api("GET", "/api/apps/discover").then(function (res) {
-          PB.state.appRoutes = (res && res.apps) || [];
-          paintBadge();
-        }).catch(function () {});
+        refreshApps(false).then(paintBadge);
       }
     });
   }

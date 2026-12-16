@@ -48,6 +48,7 @@ func newWebMux(hub *sseHub, rt *appRuntime, appUpdater *updater.Updater, onBefor
 func (a *appRuntime) registerRuntimeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/subs", a.handleSubs)
 	mux.HandleFunc("/api/subs/update", a.handleSubsUpdate)
+	mux.HandleFunc("/api/subs/protection", a.handleSubscriptionProtection)
 	mux.HandleFunc("/api/core/status", a.handleCoreStatus)
 	mux.HandleFunc("/api/core/bypass-cn", a.handleBypassCN)
 	mux.HandleFunc("/api/core/start", a.handleCoreStart)

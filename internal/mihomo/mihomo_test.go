@@ -8,8 +8,26 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
+
+func TestProviderNodesWaitsOnlyForPendingFeeds(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			io.WriteString(w, `{"providers":{"feed":{"proxies":[]}}}`)
+			return
+		}
+		io.WriteString(w, `{"providers":{"feed":{"proxies":[{"name":"Tokyo","type":"Vless"}]}}}`)
+	}))
+	defer srv.Close()
+	mc := NewClient(srv.URL, "")
+	nodes, err := mc.ProviderNodes(t.Context(), "feed")
+	if err != nil || len(nodes["feed"]) != 1 || calls.Load() != 2 {
+		t.Fatalf("inventory after startup: %+v calls=%d error=%v", nodes, calls.Load(), err)
+	}
+}
 
 func TestRestrictedAndPreferredNodeRegex(t *testing.T) {
 	restricted := []string{

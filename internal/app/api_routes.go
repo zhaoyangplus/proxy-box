@@ -57,7 +57,13 @@ func (a *appRuntime) routeTargets(ctx context.Context) ([]routeTarget, error) {
 	specs := providerSpecs(subs)
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	nodes, err := mc.ProviderNodes(ctx)
+	var expected []string
+	for _, sub := range subs {
+		if sub.Enabled && sub.NodeCount > 0 {
+			expected = append(expected, sub.ID)
+		}
+	}
+	nodes, err := mc.ProviderNodes(ctx, expected...)
 	if err != nil {
 		return nil, err
 	}
@@ -68,16 +74,10 @@ func (a *appRuntime) routeTargets(ctx context.Context) ([]routeTarget, error) {
 			title = spec.ID
 		}
 		chained := a.nodesWithDialer(spec.ID)
+		prefix := spec.NodePrefix(len(specs))
 		for _, n := range nodes[spec.ID] {
-			name := n.Name
-			if len(specs) > 1 {
-				var ok bool
-				name, ok = strings.CutPrefix(name, "["+title+"] ")
-				if !ok {
-					continue
-				}
-			}
-			if !clashscript.ValidNode(name) {
+			name, ok := strings.CutPrefix(n.Name, prefix)
+			if !ok || !clashscript.ValidNode(name) {
 				continue
 			}
 			target := routeTarget{Node: name, Provider: spec.ID, Subscription: title, Type: n.Type, UDP: n.UDP, Delay: n.Delay}
@@ -135,6 +135,9 @@ func (a *appRuntime) changeRoutes(ctx context.Context, edit func(*configstore.Ap
 				cfg.SiteRoutes = old.SiteRoutes
 				return nil
 			})
+			if rollbackErr == nil {
+				rollbackErr = a.reapplyLive(ctx)
+			}
 			return old, errors.Join(err, rollbackErr)
 		}
 	}

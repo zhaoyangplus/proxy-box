@@ -9,7 +9,8 @@ import (
 )
 
 func Scan() ([]RawProcess, error) {
-	out, err := exec.Command("ps", "-axww", "-o", "pid=,command=").Output()
+	// comm omits the argument list and preserves spaces in application paths.
+	out, err := exec.Command("ps", "-axww", "-o", "pid=,comm=").Output()
 	if err != nil {
 		return nil, err
 	}
@@ -31,15 +32,7 @@ func parsePS(text string) []RawProcess {
 		if err != nil {
 			continue
 		}
-		rest = strings.TrimSpace(rest)
-		path := rest
-		if i := strings.IndexAny(rest, " \t"); i >= 0 && !strings.HasPrefix(rest, "/") && !strings.Contains(rest, ".app/") {
-			path = rest[:i]
-		} else if strings.HasPrefix(rest, "/") {
-			if i := strings.Index(rest, " "); i > 0 && !strings.Contains(rest[:i], ".app/") {
-				path = rest[:i]
-			}
-		}
+		path := strings.TrimSpace(rest)
 		out = append(out, RawProcess{PID: pid, Name: baseName(path), Path: path})
 	}
 	return out

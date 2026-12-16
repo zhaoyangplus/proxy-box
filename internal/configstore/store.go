@@ -150,6 +150,9 @@ var (
 // SetBaseDir sends config reads and writes to dir.
 // Tests set it so they do not touch ~/.proxy-box. An empty dir uses the home directory.
 func SetBaseDir(dir string) {
+	mu.Lock()
+	defer mu.Unlock()
+	unlocked = nil
 	lastGood.Store(nil)
 	baseDirOverride.Store(dir)
 }
@@ -491,6 +494,8 @@ type CoreSettings struct {
 	SystemProxy     bool   `json:"systemProxy"`
 	TunEnabled      bool   `json:"tunEnabled"`
 	TunStack        string `json:"tunStack,omitempty"`
+	DNSMode         string `json:"dnsMode,omitempty"`
+	StoreSelected   *bool  `json:"storeSelected,omitempty"`
 }
 
 // LoadCoreSettings reads core.json. A missing file is created with default ports and a random Secret.
@@ -591,12 +596,17 @@ func LoadSubscriptions() ([]Subscription, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return []Subscription{}, nil
-	}
+	data, env, err := readSubscriptionFile(path)
 	if err != nil {
 		return nil, err
+	}
+	if env != nil {
+		data, err = env.open(path, unlocked)
+		if err != nil {
+			return nil, err
+		}
+	} else if unlocked != nil {
+		return nil, errBadVault
 	}
 	var subs []Subscription
 	if err := json.Unmarshal(data, &subs); err != nil {
@@ -623,6 +633,19 @@ func SaveSubscriptions(subs []Subscription) error {
 	data, err := json.MarshalIndent(subs, "", "  ")
 	if err != nil {
 		return err
+	}
+	_, env, err := readSubscriptionFile(path)
+	if err != nil {
+		return err
+	}
+	if env != nil {
+		if _, err := env.open(path, unlocked); err != nil {
+			return err
+		}
+		return unlocked.save(data)
+	}
+	if unlocked != nil {
+		return errBadVault
 	}
 	return WriteAtomic(path, data)
 }
@@ -728,6 +751,12 @@ func normalizeAppRoutes(in []AppRouteRule) []AppRouteRule {
 		rule.Policy = strings.ToLower(strings.TrimSpace(rule.Policy))
 		if rule.MatchMode == "" {
 			rule.MatchMode = "dir"
+		}
+		if rule.MatchMode == "dir" && clashscript.SharedAppRoot(rule.AppRoot) {
+			if rule.ExeName == "" {
+				continue
+			}
+			rule.MatchMode, rule.AppRoot = "name", ""
 		}
 		if rule.MatchMode == "name" && rule.ExeName != "" {
 			// Older manual entries stored the complete path in ExeName.

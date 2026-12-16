@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 func Scan() ([]RawProcess, error) {
@@ -23,6 +24,7 @@ func Scan() ([]RawProcess, error) {
 		if err != nil || exe == "" {
 			continue
 		}
+		exe = strings.TrimSuffix(exe, " (deleted)")
 		out = append(out, RawProcess{PID: pid, Name: filepath.Base(exe), Path: exe})
 	}
 	return out, nil

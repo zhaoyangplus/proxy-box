@@ -681,7 +681,7 @@
 
   function openConfigDir() {
     PB.api("POST", "/api/open-backups", {}).then(function () {
-      toast("已在资源管理器中打开 ~/.proxy-box");
+      toast("已在资源管理器中打开配置目录");
     }).catch(function (err) {
       toast((err && err.message) || "打开失败", "err");
     });

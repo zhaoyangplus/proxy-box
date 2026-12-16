@@ -3,6 +3,7 @@
 package appdiscover
 
 import (
+	"errors"
 	"syscall"
 	"unsafe"
 
@@ -21,11 +22,18 @@ func Scan() ([]RawProcess, error) {
 		return nil, err
 	}
 	var out []RawProcess
+	var currentSession uint32
+	haveSession := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &currentSession) == nil
 	for {
 		name := syscall.UTF16ToString(entry.ExeFile[:])
-		path := processPath(entry.ProcessID)
-		out = append(out, RawProcess{PID: int(entry.ProcessID), Name: name, Path: path})
+		var session uint32
+		if !haveSession || windows.ProcessIdToSessionId(entry.ProcessID, &session) != nil || session == currentSession {
+			out = append(out, RawProcess{PID: int(entry.ProcessID), Name: name, Path: processPath(entry.ProcessID)})
+		}
 		if err := windows.Process32Next(snap, &entry); err != nil {
+			if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+				return out, err
+			}
 			break
 		}
 	}
@@ -38,10 +46,16 @@ func processPath(pid uint32) string {
 		return ""
 	}
 	defer windows.CloseHandle(h)
-	buf := make([]uint16, 1024)
-	n := uint32(len(buf))
-	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil || n == 0 {
-		return ""
+	for size := 512; size <= 32768; size *= 2 {
+		buf := make([]uint16, size)
+		n := uint32(len(buf))
+		err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n)
+		if err == nil {
+			return syscall.UTF16ToString(buf[:n])
+		}
+		if !errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER) {
+			break
+		}
 	}
-	return syscall.UTF16ToString(buf[:n])
+	return ""
 }

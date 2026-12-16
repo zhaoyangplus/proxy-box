@@ -49,16 +49,21 @@ func ChainStep(c clashscript.Chain, i int) string {
 	return fmt.Sprintf("PB-HOP-%s-%d", c.ID, i+1)
 }
 
-func (p chainPlan) writeProviders(b *strings.Builder) {
+// ChainProvider names the isolated subscription used for a single hop.
+func ChainProvider(c clashscript.Chain, i int) string {
+	return "PB-SRC-" + ChainStep(c, i)
+}
+
+func (p chainPlan) writeProviders(b *strings.Builder, providerKey string) {
 	if p.blocked {
 		return
 	}
 	for i, h := range p.chain.Hops {
-		key := "PB-SRC-" + ChainStep(p.chain, i)
+		key := ChainProvider(p.chain, i)
 		source := p.providers[h.Provider]
 		name := strings.ReplaceAll(regexp.QuoteMeta(h.Node), "\x60", "\\x60")
 		// mihomo evaluates exclude-filter on original names, before adding prefixes.
-		fmt.Fprintf(b, "  %s:\n    type: file\n    path: providers/%s.txt\n", yamlSingle(key), source.ID)
+		writeProviderFile(b, key, source.ID, providerKey)
 		if source.Filter != "" {
 			fmt.Fprintf(b, "    filter: %s\n", yamlSingle(source.Filter))
 		}
@@ -79,9 +84,9 @@ func (p chainPlan) writeGroups(b *strings.Builder) {
 	}
 	for i := range p.chain.Hops {
 		name := ChainStep(p.chain, i)
-		writeGroup(b, name, "select", nil, []string{"PB-SRC-" + name}, "", "")
+		writeGroup(b, name, "select", nil, []string{ChainProvider(p.chain, i)}, "", "")
 		b.WriteString("    empty-fallback: REJECT\n    hidden: true\n")
-		if i == len(p.chain.Hops)-1 && (p.chain.UDPMode == "off" || p.chain.AutoTCPOnly) {
+		if i == len(p.chain.Hops)-1 && (p.chain.UDPMode == "off" || (p.chain.UDPMode != "on" && p.chain.AutoTCPOnly)) {
 			b.WriteString("    disable-udp: true\n")
 		}
 	}
