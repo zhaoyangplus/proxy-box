@@ -8,6 +8,11 @@
 
 [Download v3.0.3](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.3) · [Latest release](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux server](#linux-server) · [Quick start](#quick-start) · [FAQ](#faq) · [Report an issue](https://github.com/zhaoyangplus/proxy-box/issues)
 
+**The following features are available in the current source. The v3.0.3 downloads do not include them.**
+
+- **[Proxy chaining](#proxy-chaining)** lets you combine 2–4 nodes into a route for an entire channel or for specific apps and websites.
+- **Limited noise reduction and stealth features** are available only in the optional `stealth` build. It disables core log files and in-app updates, and assigns random local ports on first launch. Check the assigned ports under Settings → Port allocation (设置 → 端口分配). These features do not guarantee anonymity.
+
 ![Overview with two independent channels, live traffic and routing controls](docs/images/overview.png)
 
 > Screenshots use sample data. Bring your own subscription. The release archives include the proxy core. Chinese labels below match the desktop interface.
@@ -79,7 +84,7 @@ Add and refresh your subscription in 订阅管理, then start the core in 总览
 
 ## Route apps and sites
 
-In **Routing (智能分流)**, match apps by process name or installation directory. Match websites by domain. Each rule can use the daily channel, the dedicated channel, a direct connection or a pinned node.
+In **Routing (智能分流)**, match apps by process name or installation directory. Match websites by domain. Each rule can use the daily channel, the dedicated channel, a direct connection, a pinned node or a proxy chain.
 
 | Goal | Rule |
 | --- | --- |
@@ -90,6 +95,15 @@ In **Routing (智能分流)**, match apps by process name or installation direct
 **App rules take precedence over site rules**, followed by built-in rules. In the example above, the editor still uses the dedicated channel for `example.org`. Set the editor back to 默认 (default) to let the site rule apply. More specific domains win, with exact matches taking priority for the same domain. The daily port keeps priority exceptions for LAN and Proxy Box traffic.
 
 Custom rules apply in rule mode. Test changes with a new connection. Pins identify nodes by subscription and original node name. **Disabling a subscription, renaming a pinned node or filtering it out blocks matching connections.** Choose another node or reset the rule to restore access.
+
+## Proxy chaining
+
+1. Start the core. In **Nodes (代理节点)**, select the daily or dedicated channel and click **New chain (新建链路)**.
+2. Choose the entry and exit nodes. Use **Add relay (添加中转)** to add up to two intermediate nodes. The last hop determines the IP address the destination sees.
+3. Click **Next (下一步) → Test chain (测试链路)** to check end-to-end connectivity and latency.
+4. Choose **Save and use (保存并使用)** to switch the current channel to the chain. To use it only for a specific app or site, click **Save (保存)** and select **Proxy chain (链式代理)** for its rule in Routing (智能分流).
+
+If a node goes missing, Proxy Box blocks connections that use the chain. Replace the missing node under Nodes → My chains (代理节点 → 我的链路) or restore its subscription.
 
 ## Inspect live traffic
 
