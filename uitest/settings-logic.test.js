@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const S = require("../ui/settings-logic.js");
+const S = require("../ui/features/settings/logic.js");
 
 const HOSTILE = "<img src=x onerror=alert(1)>";
 

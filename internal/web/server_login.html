@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登录 · Proxy Box</title>
+<link rel="icon" href="/mark.png">
+<style>
+:root { color-scheme:light dark; --base:#f5f5f7; --ink:#1d1d1f; --sub:#62626c; --card:rgba(255,255,255,.8); --field:#f2f2f7; --line:#ffffffb3; --blue:#0071e3; --error:#c32b25; }
+@media (prefers-color-scheme:dark) {
+  :root { --base:#101117; --ink:#f5f5f7; --sub:#b5b5c0; --card:rgba(32,33,40,.8); --field:#393940; --line:#ffffff1c; --error:#ff928e; }
+}
+* { box-sizing:border-box; }
+body { min-height:100vh; min-height:100svh; margin:0; padding:24px; display:grid; place-items:center; background:var(--base); color:var(--ink); font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Segoe UI",sans-serif; }
+body::before, body::after { content:""; position:fixed; z-index:-1; width:58vw; height:58vw; filter:blur(90px); border-radius:50%; animation:drift 18s ease-in-out infinite alternate; }
+body::before { top:-20%; left:-8%; background:radial-gradient(#a2d2ff70,transparent 70%); }
+body::after { bottom:-20%; right:-8%; background:radial-gradient(#c8b4ff60,transparent 70%); animation-delay:-10s; }
+@keyframes drift { to { transform:translate(6vw,4vh); } }
+main { width:min(100%,388px); text-align:center; padding:36px 30px 30px; border-radius:24px; background:var(--card); border:1px solid var(--line); box-shadow:0 18px 60px #30335a12,0 3px 9px #30335a09; backdrop-filter:blur(20px); }
+img { display:block; margin:auto; filter:drop-shadow(0 6px 10px #245cf328); }
+h1 { font-size:30px; letter-spacing:-.025em; line-height:1.2; margin:18px 0 5px; }
+p { color:var(--sub); margin:0 0 26px; }
+label { display:block; text-align:left; font-size:13px; font-weight:600; margin-bottom:7px; }
+input,button { color:inherit; font:inherit; width:100%; min-height:46px; border:none; border-radius:13px; padding:0 15px; transition:transform .25s cubic-bezier(.25,1,.5,1),box-shadow .25s cubic-bezier(.25,1,.5,1); }
+input { background:var(--field); font-size:16px; }
+input:focus { background:var(--base); outline:2px solid #3395ff; box-shadow:0 0 0 5px #0071e31f; }
+button { cursor:pointer; border-radius:30px; margin-top:22px; color:white; font-weight:600; background:var(--blue); }
+button:hover { transform:scale(1.02); box-shadow:0 5px 14px #0071e336; }
+button:active { transform:scale(.98); }
+[role=alert] { margin-top:10px; color:var(--error); text-align:left; font-size:13px; }
+@media (prefers-reduced-motion:reduce) { *,body::before,body::after { animation:none; transition:none; } }
+</style>
+</head>
+<body>
+<main>
+  <img src="/mark.png" width="66" height="66" alt="">
+  <h1>Proxy Box</h1>
+  <p>登录服务器管理台</p>
+  <form method="post" action="/login">
+    <input type="hidden" name="username" value="admin" autocomplete="username">
+    <label for="password">管理密码</label>
+    <input id="password" type="password" name="password" autocomplete="current-password" placeholder="输入服务器管理密码" required>
+    {{if .}}<div role="alert">{{.}}</div>{{end}}
+    <button type="submit">登录</button>
+  </form>
+</main>
+</body>
+</html>

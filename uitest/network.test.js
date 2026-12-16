@@ -2,9 +2,9 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const monitor = require("../ui/monitor.js");
-const u = require("../ui/util.js");
-const tools = require("../ui/tools-logic.js");
+const monitor = require("../ui/features/monitor/page.js");
+const u = require("../ui/shared/util.js");
+const tools = require("../ui/features/routing/logic.js");
 
 test("traffic uses elapsed time and discards resets or long gaps", function () {
   const first = monitor.sample(null, { uploadTotal: 20, downloadTotal: 100, count: 2 }, 200);
@@ -46,7 +46,7 @@ test("pin and website labels escape provider-controlled names", function () {
   assert.doesNotMatch(html, /<img/);
   assert.match(html, /&lt;img/);
   const PB = { esc: u.esc, ic: u.ic, sw: u.sw };
-  const code = require("node:fs").readFileSync(require("node:path").join(__dirname, "../ui/policy.js"), "utf8");
+  const code = require("node:fs").readFileSync(require("node:path").join(__dirname, "../ui/features/routing/policy.js"), "utf8");
   require("node:vm").runInNewContext(code, { PB });
   const sites = PB.policy.sitesHTML("", [{ ...app, domain: "example.org", matchMode: "suffix" }], "");
   assert.match(sites, /含所有子域名/);

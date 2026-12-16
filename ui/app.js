@@ -1,6 +1,5 @@
-/* Proxy Box V2.2 shell. ui/util.js loads first.
-   Page scripts call PB.registerTab before DOMContentLoaded.
-   The scratch contract UI_V22_CONTRACT.md mirrors this list.
+/* Proxy Box shell. shared/util.js loads first.
+   Feature scripts call PB.registerTab before DOMContentLoaded.
 
    PB.api(method, path, body) -> Promise<object>
    PB.esc(value) -> string
@@ -25,20 +24,21 @@
    PB.glass.get() / PB.glass.set(level)
    PB.refreshCore() / PB.refreshSnapshot() -> Promise
    PB.state is one object: core, snapshot, version, releasesUrl, update, phase, platform
-   PB.openUpdate is assigned later by update.js. The shell calls it when present.
+   PB.openUpdate is assigned later by features/update/dialog.js. The shell calls it when present.
 */
 (function () {
   "use strict";
 
   var U = window.PBUtil;
-  if (!U) throw new Error("ui/util.js must load before app.js");
+  if (!U) throw new Error("ui/shared/util.js must load before ui/app.js");
 
+  var server = document.documentElement.dataset.server === "true";
   var TAB_ORDER = ["overview", "nodes", "subs", "tools", "diag", "settings", "monitor"];
   var TAB_META = {
     overview: ["总览", "内核状态、双通道出口与常用开关"],
     nodes: ["代理节点", "日常代理与专属通道各自独立筛选、测速与切换"],
     subs: ["订阅管理", "导入订阅、自动更新周期与流量用量"],
-    tools: ["智能分流", "规则模式下优先匹配应用，再匹配网站，最后使用内置规则"],
+    tools: ["智能分流", server ? "规则应用于服务器上的进程和网站连接" : "规则模式下优先匹配应用，再匹配网站，最后使用内置规则"],
     monitor: ["实时连接", "仅显示经过内核的流量，记录仅保存在当前窗口内"],
     diag: ["连接诊断", "按通道检测本地端口、出口地区与常用服务连通性"],
     settings: ["设置", "外观、端口、测速、智能选线与通用偏好"]
@@ -116,6 +116,7 @@
       opts.body = JSON.stringify(body);
     }
     return fetch(path, opts).then(function (res) {
+      if (server && res.status === 401) window.location.replace("/login");
       return res.text().then(function (text) {
         var data = null;
         if (text) {
@@ -692,7 +693,7 @@
     if (mode) mode.textContent = MODE_LABEL[modeKey] || modeKey;
     var proxyOn = !!(core && core.systemProxyActive);
     if (sys) {
-      sys.textContent = proxyOn ? "系统代理 开" : "系统代理 关";
+      sys.textContent = server ? "服务器" : proxyOn ? "系统代理 开" : "系统代理 关";
       sys.classList.toggle("on", proxyOn);
     }
   }
@@ -802,6 +803,7 @@
     var dot = $("verDot");
     var btn = $("verBtn");
     if (text) text.textContent = state.version || "…";
+    if (server) return;
     var has = !!(state.update && state.update.hasUpdate);
     if (dot) dot.hidden = !has;
     if (btn) btn.title = has && state.update.latestVersion ? "有可用更新 " + state.update.latestVersion : "检查更新";
@@ -826,6 +828,12 @@
       paintVersion();
       return info;
     }).catch(function () { return null; });
+  }
+
+  function logout() {
+    return api("POST", "/logout").then(function () {
+      window.location.replace("/login");
+    }).catch(function () { toast("退出失败，请检查网络后重试", { tone: "err" }); });
   }
 
   function openHome() {
@@ -963,7 +971,18 @@
     });
     document.addEventListener("keydown", onKey);
     if ($("sideStatus")) $("sideStatus").addEventListener("click", function () { goTab("overview"); });
-    if ($("sideHome")) $("sideHome").addEventListener("click", openHome);
+    if (server) {
+      var home = $("sideHome");
+      home.title = "退出登录";
+      home.setAttribute("aria-label", home.title);
+      home.innerHTML = U.ic("power") + '<span class="lbl">退出登录</span>';
+      home.addEventListener("click", logout);
+      $("verBtn").disabled = true;
+      $("verBtn").title = "服务器版本";
+      window.addEventListener("pageshow", function (event) {
+        if (event.persisted) window.location.reload();
+      });
+    } else if ($("sideHome")) $("sideHome").addEventListener("click", openHome);
     if ($("sideTheme")) {
       $("sideTheme").addEventListener("click", function () {
         themeSet(themeView().resolved === "dark" ? "light" : "dark");
@@ -982,6 +1001,8 @@
   }
 
   var PB = {
+    server: server,
+    logout: logout,
     api: api,
     esc: U.esc,
     nodeLabel: U.nodeLabel,
@@ -1049,7 +1070,7 @@
     refreshCore().catch(function () {});
     refreshSnapshot().catch(function () {});
     loadVersion();
-    checkUpdate();
+    if (!server) checkUpdate();
     setInterval(function () { refreshCore().catch(function () {}); }, 10000);
     requestAnimationFrame(function () { placeNav(false); });
   });

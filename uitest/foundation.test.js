@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-const U = require("../ui/util.js");
+const U = require("../ui/shared/util.js");
 
 function storage(initial) {
   const map = new Map();
@@ -144,7 +144,9 @@ test("glass alpha matches the stylesheet and gets clearer as the level rises", f
 
 test("the first paint script uses the same glass alpha and does not write storage", function () {
   const html = fs.readFileSync(path.join(__dirname, "..", "ui", "index.html"), "utf8");
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const scriptPos = html.indexOf('<script src="appearance.js"></script>');
+  assert.ok(scriptPos >= 0 && scriptPos < html.indexOf('<link rel="stylesheet"'));
+  const script = fs.readFileSync(path.join(__dirname, "..", "ui", "appearance.js"), "utf8");
   assert.equal(script.includes("setItem"), false);
   function boot(raw, throwing) {
     const props = {};

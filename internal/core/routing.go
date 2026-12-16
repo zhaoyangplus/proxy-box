@@ -18,8 +18,13 @@ func (p nodePin) group() string {
 	return fmt.Sprintf("PB-PIN-%x", sum[:10])
 }
 
-func policyTarget(policy, node, provider string) string {
+func policyTarget(policy, node, provider, chainID string, chains []clashscript.Chain) string {
 	switch policy {
+	case "chain":
+		if c, ok := clashscript.FindChain(chains, chainID); ok {
+			return c.Group()
+		}
+		return "REJECT"
 	case "direct":
 		return DirectName
 	case "proxy":
@@ -50,9 +55,9 @@ func customRouting(params ConfigParams) ([]string, []nodePin, error) {
 		if !app.Enabled {
 			continue
 		}
-		if rule, ok := appRouteRule(app); ok {
+		if rule, ok := appRouteRule(app, params.Chains); ok {
 			add(rule, app.Node, app.Provider)
-		} else if app.Policy == "node" {
+		} else if app.Policy == "node" || app.Policy == "chain" {
 			return nil, nil, fmt.Errorf("无效的应用节点绑定")
 		}
 	}
@@ -75,7 +80,7 @@ func customRouting(params ConfigParams) ([]string, []nodePin, error) {
 		return a.MatchMode < b.MatchMode
 	})
 	for _, site := range sites {
-		target := policyTarget(site.Policy, site.Node, site.Provider)
+		target := policyTarget(site.Policy, site.Node, site.Provider, site.ChainID, params.Chains)
 		if target == "" {
 			return nil, nil, fmt.Errorf("无效的网站节点绑定")
 		}

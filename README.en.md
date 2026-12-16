@@ -149,6 +149,17 @@ Configuration and backups default to `~/.proxy-box`. Set `PROXYBOX_HOME` to use 
 | macOS | `~/Library/Application Support/ProxyBox/core` |
 | Linux | `${XDG_DATA_HOME:-~/.local/share}/proxy-box/core` |
 
+## Code map
+
+| Area | Entry points |
+| --- | --- |
+| CLI, desktop and server startup | [main.go](main.go) → [internal/app/run.go](internal/app/run.go) |
+| HTTP API, events and access control | [Routes](internal/app/http.go), [events](internal/app/events.go), [sessions and request checks](internal/web/) |
+| Core lifecycle, configuration and routing | [Runtime](internal/app/runtime.go), [configuration store](internal/configstore/), [mihomo configuration](internal/core/) |
+| Pages and shared components | [Page entry point](ui/index.html), [features](ui/features/), [shared assets](ui/shared/) |
+
+Go tests live beside the code they exercise. Each UI feature keeps its page, logic and styles together, with tests in [uitest](uitest/). When adding UI assets, check the [load order](ui/index.html) and [embedded files](ui/embed.go).
+
 ## Build from source
 
 Use the Go version in [go.mod](go.mod) and Node.js 22 or newer. Packaging scripts read [VERSION](VERSION). The [release workflow](.github/workflows/release.yml) fetches and verifies the core separately.

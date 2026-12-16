@@ -83,11 +83,16 @@ jobs:
       - name: Package Linux amd64
         run: |
           sh scripts/build-linux.sh amd64
+          go run ./scripts/build-server.go amd64
+          tar -xzf dist/ProxyBox-server-linux-amd64.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/ProxyBox-server-linux-amd64/ProxyBox-server" --version
           tar -tzf dist/ProxyBox-linux-amd64.tar.gz | grep -q '/mihomo$'
       - uses: actions/upload-artifact@v4
         with:
           name: linux-amd64
-          path: dist/ProxyBox-linux-amd64.tar.gz
+          path: |
+            dist/ProxyBox-linux-amd64.tar.gz
+            dist/ProxyBox-server-linux-amd64.tar.gz
 
   build-linux-arm64:
     runs-on: ubuntu-24.04-arm
@@ -103,11 +108,16 @@ jobs:
       - name: Package Linux arm64
         run: |
           sh scripts/build-linux.sh arm64
+          go run ./scripts/build-server.go arm64
+          tar -xzf dist/ProxyBox-server-linux-arm64.tar.gz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/ProxyBox-server-linux-arm64/ProxyBox-server" --version
           tar -tzf dist/ProxyBox-linux-arm64.tar.gz | grep -q '/mihomo$'
       - uses: actions/upload-artifact@v4
         with:
           name: linux-arm64
-          path: dist/ProxyBox-linux-arm64.tar.gz
+          path: |
+            dist/ProxyBox-linux-arm64.tar.gz
+            dist/ProxyBox-server-linux-arm64.tar.gz
 
   release:
     needs:
@@ -136,7 +146,7 @@ jobs:
           cp "$RUNNER_TEMP/SHA256SUMS.txt" SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" \
             --title "$GITHUB_REF_NAME" \
-            --notes-file "$GITHUB_WORKSPACE/dist/notes.md" \
+            --notes-file "$GITHUB_WORKSPACE/docs/release-notes.md" \
             SHA256SUMS.txt \
             ProxyBox-windows-amd64.exe \
             ProxyBox-windows-arm64.exe \
@@ -146,4 +156,6 @@ jobs:
             ProxyBox-darwin-amd64.zip \
             ProxyBox-darwin-arm64.zip \
             ProxyBox-linux-amd64.tar.gz \
-            ProxyBox-linux-arm64.tar.gz
+            ProxyBox-linux-arm64.tar.gz \
+            ProxyBox-server-linux-amd64.tar.gz \
+            ProxyBox-server-linux-arm64.tar.gz

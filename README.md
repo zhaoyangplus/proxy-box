@@ -149,6 +149,17 @@ v3.0.3 保留已有启动路径，应用出口统一在「智能分流」中配�
 | macOS | `~/Library/Application Support/ProxyBox/core` |
 | Linux | `${XDG_DATA_HOME:-~/.local/share}/proxy-box/core` |
 
+## 代码导航
+
+| 要修改的内容 | 入口 |
+| --- | --- |
+| 启动参数、桌面和服务器模式 | [main.go](main.go) → [internal/app/run.go](internal/app/run.go) |
+| 本机 API、事件推送、访问控制 | [路由表](internal/app/http.go)、[事件](internal/app/events.go)、[会话与请求校验](internal/web/) |
+| 内核运行、配置与分流 | [运行时](internal/app/runtime.go)、[配置存储](internal/configstore/)、[mihomo 配置生成](internal/core/) |
+| 页面及共享组件 | [页面入口](ui/index.html)、[功能目录](ui/features/)、[公共资源](ui/shared/) |
+
+Go 测试与实现放在同一个包中。前端各功能的页面、逻辑和样式放在同一目录，测试集中在 [uitest](uitest/)。增加前端资源时，检查 [加载顺序](ui/index.html) 和 [嵌入范围](ui/embed.go)。
+
 ## 从源码构建
 
 使用 [go.mod](go.mod) 指定的 Go 版本和 Node.js 22 或更高版本。打包脚本读取 [VERSION](VERSION)，内核由[发布流程](.github/workflows/release.yml)单独下载并校验。

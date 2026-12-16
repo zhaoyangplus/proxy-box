@@ -4,30 +4,14 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Proxy Box</title>
-<script>
-(function () {
-  var theme = "auto";
-  try {
-    var saved = localStorage.getItem("pb-v22-theme");
-    if (saved === "light" || saved === "dark" || saved === "auto") theme = saved;
-  } catch (err) {}
-  var dark = theme === "dark" || (theme !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
-  var glass = 74;
-  try {
-    var raw = localStorage.getItem("pb-v23-glass");
-    if (/^(?:0|[1-9]\d?|100)$/.test(raw)) glass = +raw;
-  } catch (err) {}
-  var alpha = (820 - Math.round(glass * 540 / 100)) / 1000;
-  document.documentElement.style.setProperty("--glass-alpha", alpha.toFixed(3).replace(/0+$/, "").replace(/\.$/, ""));
-})();
-</script>
+<script src="appearance.js"></script>
 <link rel="icon" href="mark.png" />
 <link rel="stylesheet" href="styles.css" />
-<link rel="stylesheet" href="nodes.css" />
-<link rel="stylesheet" href="subs.css" />
-<link rel="stylesheet" href="overview.css" />
-<link rel="stylesheet" href="network.css" />
+<link rel="stylesheet" href="features/nodes/styles.css" />
+<link rel="stylesheet" href="features/subscriptions/styles.css" />
+<link rel="stylesheet" href="features/overview/styles.css" />
+<link rel="stylesheet" href="shared/network.css" />
+<link rel="stylesheet" href="features/chains/styles.css" />
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -128,24 +112,26 @@
 <div class="pop glass" id="pop" hidden></div>
 <div class="sheet-wrap" id="sheet" hidden><div class="sheet glass" id="sheetCard" role="dialog" aria-modal="true"></div></div>
 
-<script src="regions.js"></script>
-<script src="util.js"></script>
+<script src="shared/regions.js"></script>
+<script src="shared/util.js"></script>
 <script src="app.js"></script>
-<script src="monitor.js"></script>
-<script src="policy.js"></script>
-<script src="overview-logic.js"></script>
-<script src="tab-overview.js"></script>
-<script src="nodes-filter.js"></script>
-<script src="nodes.js"></script>
-<script src="subs-logic.js"></script>
-<script src="subs.js"></script>
-<script src="tools-logic.js"></script>
-<script src="tab-tools.js"></script>
-<script src="diag-logic.js"></script>
-<script src="tab-diag.js"></script>
-<script src="settings-logic.js"></script>
-<script src="tab-settings.js"></script>
-<script src="update-logic.js"></script>
-<script src="update.js"></script>
+<script src="features/chains/logic.js"></script>
+<script src="features/chains/editor.js"></script>
+<script src="features/monitor/page.js"></script>
+<script src="features/routing/policy.js"></script>
+<script src="features/overview/logic.js"></script>
+<script src="features/overview/page.js"></script>
+<script src="features/nodes/filter.js"></script>
+<script src="features/nodes/page.js"></script>
+<script src="features/subscriptions/logic.js"></script>
+<script src="features/subscriptions/page.js"></script>
+<script src="features/routing/logic.js"></script>
+<script src="features/routing/page.js"></script>
+<script src="features/diagnostics/logic.js"></script>
+<script src="features/diagnostics/page.js"></script>
+<script src="features/settings/logic.js"></script>
+<script src="features/settings/page.js"></script>
+<script src="features/update/logic.js"></script>
+<script src="features/update/dialog.js"></script>
 </body>
 </html>

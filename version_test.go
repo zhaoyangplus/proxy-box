@@ -1,8 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -22,9 +22,6 @@ func TestEmbeddedVersionMatchesVERSIONFile(t *testing.T) {
 	if !versionPattern.MatchString(want) {
 		t.Fatalf("VERSION %q", want)
 	}
-	if versionLine() != "Proxy Box "+want {
-		t.Fatalf("version line %q", versionLine())
-	}
 }
 
 func TestVersionFlagPrintsEmbeddedVersion(t *testing.T) {
@@ -33,12 +30,12 @@ func TestVersionFlagPrintsEmbeddedVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "Proxy Box " + strings.TrimSpace(string(disk))
-	var buf bytes.Buffer
-	if !takeEarlyCLI(&buf, true, false, func() { t.Fatal("cleanup") }, func() { t.Fatal("self-test") }) {
-		t.Fatal("--version did not return")
+	output, err := exec.Command("go", "run", ".", "--version").Output()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if strings.TrimSpace(buf.String()) != want {
-		t.Fatalf("--version printed %q", buf.String())
+	if strings.TrimSpace(string(output)) != want {
+		t.Fatalf("--version printed %q", output)
 	}
 }
 

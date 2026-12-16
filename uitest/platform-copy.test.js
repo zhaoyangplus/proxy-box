@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const U = require("../ui/util.js");
+const U = require("../ui/shared/util.js");
 
 const NAV = [
   ["overview", "总览", "1"],

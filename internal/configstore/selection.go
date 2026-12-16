@@ -1,6 +1,28 @@
 package configstore
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+
+	"proxy-box/internal/clashscript"
+)
+
+func (c AppConfig) ChannelChain(daily bool) string {
+	name := c.ManualNodeName
+	if daily {
+		name = c.DailyManualNode
+	} else if c.NodeSelectionMode != "manual" {
+		return ""
+	}
+	id, ok := strings.CutPrefix(name, clashscript.ChainPrefix)
+	if !ok {
+		return ""
+	}
+	if _, found := clashscript.FindChain(c.ProxyChains, id); !found {
+		return ""
+	}
+	return id
+}
 
 // SelectionPolicy is per channel. Zero is valid for both switch thresholds.
 // Populate defaults before decoding JSON so an omitted value differs from 0.
@@ -36,6 +58,12 @@ func (p SelectionPolicy) Validate() error {
 }
 
 func (c AppConfig) Selection(daily bool) (policy SelectionPolicy, enabled, manual bool) {
+	if c.ChannelChain(daily) != "" {
+		if daily {
+			return c.DailyRouting, false, true
+		}
+		return c.AIRouting, false, true
+	}
 	if daily {
 		return c.DailyRouting, c.AutoOptimizeDaily == nil || *c.AutoOptimizeDaily, c.DailyManualNode != ""
 	}

@@ -87,6 +87,9 @@ type NodeOption struct {
 
 // NodeListResult is returned to the UI's independent node picker modal.
 type NodeListResult struct {
+	ChainName     string       `json:"chainName,omitempty"`
+	ChainIssue    string       `json:"chainIssue,omitempty"`
+	ChainPath     []string     `json:"chainPath,omitempty"`
 	IsolatedGroup string       `json:"isolatedGroup"`
 	CurrentSelect string       `json:"currentSelect"`
 	ResolvedNode  string       `json:"resolvedNode"`
@@ -117,6 +120,8 @@ type proxyItem struct {
 	All          []string `json:"all"`
 	Alive        bool     `json:"alive"`
 	ProviderName string   `json:"provider-name,omitempty"`
+	UDP          bool     `json:"udp"`
+	Dialer       string   `json:"dialer-proxy"`
 	History      []struct {
 		Delay int `json:"delay"`
 	} `json:"history"`
@@ -320,6 +325,11 @@ func (c *Client) TestNodeDelay(nodeName string) int {
 	// Provider names are learned from the controller. The 404 fallback needs them.
 	_, _ = c.getProxies(ctx)
 	return c.testSingleNodeDelay(ctx, strings.TrimSpace(nodeName), singleNodeDelayMs)
+}
+
+// TestGroupPath probes a fixed selector without modifying the active channels.
+func (c *Client) TestGroupPath(ctx context.Context, name string) int {
+	return c.testSingleNodeDelay(ctx, name, singleNodeDelayMs)
 }
 
 func (c *Client) testSingleNodeDelay(ctx context.Context, nodeName string, timeoutMs int) int {

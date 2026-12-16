@@ -231,6 +231,12 @@ func isHTTPProxyPort(host string, port int) (reachable bool, speaksHTTP bool) {
 	return true, false
 }
 
+// DetectServer omits the desktop application's IDE and user environment inspection.
+func DetectServer() SystemSnapshot {
+	cfg, _ := configstore.LoadConfig()
+	return SystemSnapshot{AppConfig: cfg, ActiveClient: detectBuiltin(snapshotProcessesAndPorts()), CheckedAt: time.Now().Format(time.RFC3339)}
+}
+
 func DetectAll() SystemSnapshot {
 	cfg, _ := configstore.LoadConfig()
 	st := configstore.LoadState()

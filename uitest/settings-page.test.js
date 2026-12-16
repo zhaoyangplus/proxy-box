@@ -66,7 +66,7 @@ function field(root, label) {
 }
 
 function mount(config, platform) {
-  require("../ui/util.js");
+  require("../ui/shared/util.js");
   const PB = {
     el: el,
     state: {
@@ -92,8 +92,8 @@ function mount(config, platform) {
     refreshSnapshot() { return Promise.resolve(this.state.snapshot); }
   };
   global.PB = PB;
-  require("../ui/settings-logic.js");
-  const source = fs.readFileSync(path.join(__dirname, "../ui/tab-settings.js"), "utf8");
+  require("../ui/features/settings/logic.js");
+  const source = fs.readFileSync(path.join(__dirname, "../ui/features/settings/page.js"), "utf8");
   eval(source);
   const root = el("div");
   PB.tab.enter(root);
@@ -236,4 +236,27 @@ test("selection comparison exposes separate switches and steppers in place of ex
   assert.ok(page.root.textContent.includes("请输入 5～60 的整数"));
   get("专属通道 · 故障重试间隔").onInput("5");
   assert.ok(!page.root.textContent.includes("请输入 5～60 的整数"));
+});
+
+test("speed port updates independently of the download URL", function () {
+  const url = "https://speed.cloudflare.com/__down?bytes=10485760";
+  const page = mount({
+    speedTestURL: url,
+    delayTestURL: "http://www.gstatic.com/generate_204",
+    speedTestMaxMB: 10
+  });
+  const port = walk(page.root, []).find(node => /\bpb-port\b/.test(node.className));
+  assert.ok(port, "missing speed port");
+  const label = walk(port, []).find(node => /\bpb-num\b/.test(node.className));
+  const download = field(page.root, "下载测速 URL");
+  assert.ok(label && download);
+  assert.notEqual(label, download);
+  assert.notEqual(label.tag, "INPUT");
+  assert.match(label.textContent, /27893/);
+  assert.equal(download.value, url);
+
+  page.PB.state.core.speedTestPort = 27999;
+  page.PB.tab.onCore(page.PB.state.core);
+  assert.match(label.textContent, /27999/);
+  assert.equal(download.value, url);
 });

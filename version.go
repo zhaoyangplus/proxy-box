@@ -35,7 +35,3 @@ func parseEmbeddedVersion(raw string) string {
 	}
 	return fallbackVersion
 }
-
-func versionLine() string {
-	return "Proxy Box " + appVersion
-}

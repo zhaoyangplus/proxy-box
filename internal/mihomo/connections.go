@@ -8,7 +8,13 @@ import (
 	"strings"
 )
 
-func (c *Client) ProviderNodes(ctx context.Context) (map[string][]string, error) {
+type ProviderNode struct {
+	Name, Type     string
+	UDP, HasDialer bool
+	Delay          int
+}
+
+func (c *Client) ProviderNodes(ctx context.Context) (map[string][]ProviderNode, error) {
 	body, status, err := c.doRequest(ctx, http.MethodGet, "/providers/proxies", nil)
 	if err != nil {
 		return nil, err
@@ -20,11 +26,15 @@ func (c *Client) ProviderNodes(ctx context.Context) (map[string][]string, error)
 	if err = json.Unmarshal(body, &data); err != nil {
 		return nil, err
 	}
-	out := map[string][]string{}
+	out := map[string][]ProviderNode{}
 	for id, provider := range data.Providers {
 		for _, p := range provider.Proxies {
 			if !isGroupType(p.Type) && !isDirectOrReject(p.Name) && p.Name != "" {
-				out[id] = append(out[id], p.Name)
+				node := ProviderNode{Name: p.Name, Type: p.Type, UDP: p.UDP, HasDialer: p.Dialer != ""}
+				if len(p.History) > 0 {
+					node.Delay = p.History[len(p.History)-1].Delay
+				}
+				out[id] = append(out[id], node)
 			}
 		}
 	}
@@ -44,6 +54,8 @@ type Connection struct {
 	Upload      int64    `json:"upload"`
 	Download    int64    `json:"download"`
 	Chains      []string `json:"chains"`
+	ChainName   string   `json:"chainName,omitempty"`
+	ChainPath   []string `json:"chainPath,omitempty"`
 	Rule        string   `json:"rule"`
 	RulePayload string   `json:"rulePayload"`
 }

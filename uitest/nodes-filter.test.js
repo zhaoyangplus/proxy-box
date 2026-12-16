@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const F = require("../ui/nodes-filter.js");
+const F = require("../ui/features/nodes/filter.js");
 
 function memStorage(initial) {
   const map = new Map();

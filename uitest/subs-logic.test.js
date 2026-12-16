@@ -2,8 +2,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-require("../ui/util.js");
-const S = require("../ui/subs-logic.js");
+require("../ui/shared/util.js");
+const S = require("../ui/features/subscriptions/logic.js");
 
 const HOSTILE = "<img src=x onerror=alert(1)>";
 const NOW = Date.UTC(2026, 10, 27, 8, 0, 0);

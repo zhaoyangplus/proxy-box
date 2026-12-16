@@ -57,10 +57,10 @@ test("selected node card shadow stays inside the border box", function () {
 
 test("form and monitoring pickers share the shell menu instead of opening a system select", function () {
   const ui = path.join(__dirname, "..", "ui");
-  for (const file of fs.readdirSync(ui).filter(name => /\.(js|html)$/.test(name))) {
+  for (const file of fs.readdirSync(ui, { recursive: true }).filter(name => /\.(js|html)$/.test(name))) {
     assert.doesNotMatch(fs.readFileSync(path.join(ui, file), "utf8"), /<(select|datalist)\b|createElement\(["']select["']\)/i, file);
   }
-  for (const [file, keys] of [["policy.js",["ruleType","rulePolicy"]],["monitor.js",["connScope"]]]) {
+  for (const [file, keys] of [["features/routing/policy.js",["ruleType","rulePolicy"]],["features/monitor/page.js",["connScope"]]]) {
     const text = fs.readFileSync(path.join(ui,file), "utf8");
     for (const id of keys) {
       assert.ok(text.includes('PB.choiceHTML("' + id + '"'), id);

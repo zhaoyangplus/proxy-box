@@ -59,6 +59,19 @@ var friendlyRegions = map[string]string{
 	"AU": "澳大利亚",
 }
 
+func ParseTrace(body []byte) (ip, loc string) {
+	for _, line := range strings.Split(string(body), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "ip=") {
+			ip = strings.TrimPrefix(line, "ip=")
+		}
+		if strings.HasPrefix(line, "loc=") {
+			loc = strings.ToUpper(strings.TrimPrefix(line, "loc="))
+		}
+	}
+	return ip, loc
+}
+
 func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticReport {
 	if clientName == "" {
 		clientName = "本地代理"
@@ -170,15 +183,7 @@ func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticRepor
 			return
 		}
 
-		var ip, loc string
-		for _, line := range strings.Split(string(body), "\n") {
-			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "ip=") {
-				ip = strings.TrimPrefix(line, "ip=")
-			} else if strings.HasPrefix(line, "loc=") {
-				loc = strings.ToUpper(strings.TrimPrefix(line, "loc="))
-			}
-		}
+		ip, loc := ParseTrace(body)
 		report.ExitIP = ip
 		report.ExitRegion = loc
 

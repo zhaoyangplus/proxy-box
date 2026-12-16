@@ -44,12 +44,13 @@ type AppConfig struct {
 	DelayTestURL         string                  `json:"delayTestURL,omitempty"`
 	SpeedTestURL         string                  `json:"speedTestURL,omitempty"`
 	SpeedTestMaxMB       int                     `json:"speedTestMaxMB,omitempty"`
+	ProxyChains          []clashscript.Chain     `json:"proxyChains,omitempty"`
 	SiteRoutes           []clashscript.SiteRoute `json:"siteRoutes,omitempty"`
 	AppRoutes            []AppRouteRule          `json:"appRoutes,omitempty"`
 }
 
 // AppRouteRule is one user-defined process policy.
-// Policy is dedicated, proxy, direct, or node. MatchMode is dir or name.
+// Policy is dedicated, proxy, direct, node, or chain. MatchMode is dir or name.
 type AppRouteRule struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -57,6 +58,7 @@ type AppRouteRule struct {
 	AppRoot   string `json:"appRoot"`
 	MatchMode string `json:"matchMode"`
 	Policy    string `json:"policy"`
+	ChainID   string `json:"chainId,omitempty"`
 	Node      string `json:"node,omitempty"`
 	Provider  string `json:"provider,omitempty"`
 	Enabled   bool   `json:"enabled"`
@@ -309,6 +311,10 @@ func rememberConfig(cfg AppConfig) AppConfig {
 
 func cloneConfig(cfg AppConfig) AppConfig {
 	out := cfg
+	out.ProxyChains = append([]clashscript.Chain(nil), cfg.ProxyChains...)
+	for i, c := range out.ProxyChains {
+		out.ProxyChains[i].Hops = append([]clashscript.Hop(nil), c.Hops...)
+	}
 	out.AppRoutes = append([]AppRouteRule(nil), cfg.AppRoutes...)
 	out.SiteRoutes = append([]clashscript.SiteRoute(nil), cfg.SiteRoutes...)
 	if cfg.ManagedApps != nil {
@@ -730,7 +736,15 @@ func normalizeAppRoutes(in []AppRouteRule) []AppRouteRule {
 		if !appRouteIDRe.MatchString(rule.ID) || seen[rule.ID] {
 			continue
 		}
+		if rule.Policy != "chain" {
+			rule.ChainID = ""
+		}
 		switch rule.Policy {
+		case "chain":
+			if !clashscript.ValidChainID(rule.ChainID) {
+				continue
+			}
+			rule.Node, rule.Provider = "", ""
 		case "dedicated", "proxy", "direct":
 			rule.Node, rule.Provider = "", ""
 		case "node":

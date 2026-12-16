@@ -2,8 +2,8 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-require("../ui/util.js");
-const T = require("../ui/tools-logic.js");
+require("../ui/shared/util.js");
+const T = require("../ui/features/routing/logic.js");
 
 const HOSTILE = "<img src=x onerror=alert(1)>";
 const SNIPPET = '$env:HTTP_PROXY="http://127.0.0.1:27892"; $env:HTTPS_PROXY="http://127.0.0.1:27892"; $env:NO_PROXY="localhost,127.0.0.1"';

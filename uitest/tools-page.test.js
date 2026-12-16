@@ -179,15 +179,15 @@ test("app routing page updates policy, badge, and TUN toggle in place", async fu
 
   global.window = global;
   global.PB = PB;
-  global.PBUtil = require("../ui/util.js");
-  global.PBTools = require("../ui/tools-logic.js");
+  global.PBUtil = require("../ui/shared/util.js");
+  global.PBTools = require("../ui/features/routing/logic.js");
   global.document = {
     activeElement: null,
     addEventListener() {},
     getElementById() { return null; }
   };
 
-  const source = fs.readFileSync(path.join(__dirname, "../ui/tab-tools.js"), "utf8");
+  const source = fs.readFileSync(path.join(__dirname, "../ui/features/routing/page.js"), "utf8");
   eval(source);
   const root = element("div");
   PB.tab.enter(root);

@@ -13,6 +13,7 @@ type SiteRoute struct {
 	Domain    string `json:"domain"`
 	MatchMode string `json:"matchMode"`
 	Policy    string `json:"policy"`
+	ChainID   string `json:"chainId,omitempty"`
 	Node      string `json:"node,omitempty"`
 	Provider  string `json:"provider,omitempty"`
 	Enabled   bool   `json:"enabled"`
@@ -46,7 +47,15 @@ func (r *SiteRoute) Normalize() error {
 	if r.MatchMode != "exact" && r.MatchMode != "suffix" {
 		return errors.New("请选择完整域名或包含子域名")
 	}
+	if r.Policy != "chain" {
+		r.ChainID = ""
+	}
 	switch r.Policy {
+	case "chain":
+		if !ValidChainID(r.ChainID) {
+			return errors.New("请选择有效链路")
+		}
+		r.Node, r.Provider = "", ""
 	case "dedicated", "proxy", "direct":
 		r.Node = ""
 		r.Provider = ""

@@ -3,8 +3,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-globalThis.PBUtil = require("../ui/util.js");
-const O = require("../ui/overview-logic.js");
+globalThis.PBUtil = require("../ui/shared/util.js");
+const O = require("../ui/features/overview/logic.js");
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 
