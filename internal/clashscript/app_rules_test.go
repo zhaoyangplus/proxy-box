@@ -3,6 +3,8 @@ package clashscript
 import (
 	"runtime"
 	"testing"
+
+	"proxy-box/internal/brand"
 )
 
 func TestAppRulesMatchTheV2Table(t *testing.T) {
@@ -12,7 +14,8 @@ func TestAppRulesMatchTheV2Table(t *testing.T) {
 	if InfoNodeExcludeFilter != `(?i)剩余|流量|到期|官网|套餐|重置|订阅|网址|失联|群|邀请|距离|下次|说明|过期|维护|故障|通知` {
 		t.Fatalf("info filter %s", InfoNodeExcludeFilter)
 	}
-	if SpeedTestGroupName != "🧪 SPEEDTEST" || SpeedTestListenerName != "proxybox-speedtest" || DedicatedListenerName != "proxybox-ai-dedicated" {
+	p := brand.Current()
+	if SpeedTestGroupName != p.SpeedTestGroupName || SpeedTestListenerName != p.SpeedTestListenerName || DedicatedListenerName != p.DedicatedListenerName {
 		t.Fatalf("names %s %s %s", SpeedTestGroupName, SpeedTestListenerName, DedicatedListenerName)
 	}
 	cursor := AppRules["cursor"]
@@ -66,14 +69,20 @@ func TestProcessNames(t *testing.T) {
 			t.Fatalf("%s/%s %s: %s", tc.goos, tc.goarch, tc.id, got)
 		}
 	}
-	if OwnProcess("windows", "amd64") != "ProxyBox.exe" || OwnProcess("windows", "arm64") != "ProxyBox.exe" {
-		t.Fatal("windows own process")
-	}
-	if OwnProcess("darwin", "amd64") != "ProxyBox" || OwnProcess("darwin", "arm64") != "ProxyBox" {
-		t.Fatal("darwin own process")
-	}
-	if OwnProcess("linux", "amd64") != "proxy-box" || OwnProcess("linux", "arm64") != "proxy-box" {
-		t.Fatal("linux own process")
+	if brand.Stealth() {
+		if OwnProcess(runtime.GOOS, runtime.GOARCH) != brand.Current().HostBinaryName {
+			t.Fatalf("stealth own process %q", OwnProcess(runtime.GOOS, runtime.GOARCH))
+		}
+	} else {
+		if OwnProcess("windows", "amd64") != "ProxyBox.exe" || OwnProcess("windows", "arm64") != "ProxyBox.exe" {
+			t.Fatal("windows own process")
+		}
+		if OwnProcess("darwin", "amd64") != "ProxyBox" || OwnProcess("darwin", "arm64") != "ProxyBox" {
+			t.Fatal("darwin own process")
+		}
+		if OwnProcess("linux", "amd64") != "proxy-box" || OwnProcess("linux", "arm64") != "proxy-box" {
+			t.Fatal("linux own process")
+		}
 	}
 	if ProcessNames("windows", "386", "cursor") != nil || OwnProcess("freebsd", "amd64") != "" {
 		t.Fatal("unknown target")

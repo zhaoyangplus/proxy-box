@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/mihomo"
 )
 
@@ -75,11 +76,9 @@ func TestTUNRenderStaysOffUnlessEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, needle := range []string{
+	needles := []string{
 		"enable: true",
-		"enhanced-mode: fake-ip",
-		"fake-ip-range: 198.18.0.1/16",
-		"*.lan",
+		"enhanced-mode: " + brand.Current().DNSMode,
 		"223.5.5.5",
 		"https://doh.pub/dns-query",
 		"stack: gvisor",
@@ -88,7 +87,14 @@ func TestTUNRenderStaysOffUnlessEnabled(t *testing.T) {
 		"tcp://any:53",
 		"strict-route: false",
 		"192.168.0.0/16",
-	} {
+	}
+	if brand.Current().DNSMode == "fake-ip" {
+		needles = append(needles, "fake-ip-range: 198.18.0.1/16", "*.lan")
+	}
+	if iface := brand.Current().TunInterfaceName; iface != "" {
+		needles = append(needles, iface)
+	}
+	for _, needle := range needles {
 		if !strings.Contains(on, needle) {
 			t.Fatalf("missing %s\n%s", needle, on)
 		}

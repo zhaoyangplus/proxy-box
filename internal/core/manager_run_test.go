@@ -29,7 +29,7 @@ func TestLogTruncatesAboveTwoMB(t *testing.T) {
 	if maxLogBytes != 2*1024*1024 {
 		t.Fatalf("cap %d", maxLogBytes)
 	}
-	path := filepath.Join(t.TempDir(), LogFileName)
+	path := filepath.Join(t.TempDir(), testLogFileName())
 	if err := os.WriteFile(path, bytes.Repeat([]byte("a"), int(maxLogBytes)), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -391,4 +391,12 @@ func TestTunExitAndRestart(t *testing.T) {
 		t.Fatal("unexpected second exit")
 	default:
 	}
+}
+
+// testLogFileName keeps log assertions meaningful in stealth builds where the kernel log is disabled.
+func testLogFileName() string {
+	if LogFileName != "" {
+		return LogFileName
+	}
+	return "kernel-test.log"
 }

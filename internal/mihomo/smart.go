@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"proxy-box/internal/clashscript"
+
+	"proxy-box/internal/brand"
 )
 
 type PickOptions struct {
@@ -165,8 +167,9 @@ func candidates(proxies map[string]proxyItem, group string) []string {
 
 func (c *Client) measureGroup(ctx context.Context, group string, proxies map[string]proxyItem, names []string) ([]string, map[string]int) {
 	probe := delayProbeGroup(proxies, group)
-	if _, ok := proxies["⚡ AUTO"]; group == "PROXY" && ok {
-		probe = "⚡ AUTO"
+	autoGroup := brand.Current().BrowsingAutoName
+	if _, ok := proxies[autoGroup]; group == "PROXY" && ok {
+		probe = autoGroup
 	}
 	delays, _ := c.testGroupDelay(ctx, probe, groupDelayTimeoutMs)
 	// Keep the current node inside the fallback probe budget.

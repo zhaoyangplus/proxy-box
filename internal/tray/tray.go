@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/brandicon"
 
 	"golang.org/x/sys/windows"
@@ -214,7 +215,7 @@ func (m *Manager) Start(tooltip string) {
 		defer runtime.UnlockOSThread()
 
 		hInst, _, _ := procGetModuleHandleW.Call(0)
-		clsName, _ := windows.UTF16PtrFromString("ProxyBoxTrayClass")
+		clsName, _ := windows.UTF16PtrFromString(brand.Current().TrayClassName)
 
 		wc := wndClassExW{
 			CbSize:        uint32(unsafe.Sizeof(wndClassExW{})),
@@ -350,7 +351,7 @@ func mainSubclassWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) uint
 	if globalMgr != nil && uMsg == wmClose && !globalMgr.quitting {
 		if globalMgr.shouldHide != nil && globalMgr.shouldHide() {
 			procShowWindow.Call(hwnd, swHide)
-			globalMgr.NotifyBalloon("Proxy Box 仍在后台运行", "双击托盘图标可重新打开面板，右键可快速免 TUN 启动 IDE")
+			globalMgr.NotifyBalloon(brand.Current().AppName+" 仍在后台运行", "双击托盘图标可重新打开面板，右键可快速免 TUN 启动 IDE")
 			return 0
 		}
 		callShutdown()

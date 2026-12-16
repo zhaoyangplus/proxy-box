@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"proxy-box/internal/brand"
 )
 
 func TestMain(m *testing.M) {
@@ -102,9 +104,7 @@ func TestLoadCoreSettingsCreatesStableSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.MixedPort != 27890 || first.ControllerPort != 27891 || first.AIDedicatedPort != 27892 || first.SpeedTestPort != 27893 {
-		t.Fatalf("ports = %d %d %d %d", first.MixedPort, first.ControllerPort, first.AIDedicatedPort, first.SpeedTestPort)
-	}
+	checkNewPorts(t, first)
 	if first.Mode != "rule" {
 		t.Fatalf("mode = %q", first.Mode)
 	}
@@ -163,12 +163,27 @@ func TestLoadCoreSettingsFillsZeroFields(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if cfg.MixedPort != 27901 {
+			t.Fatalf("existing mixed port changed: %+v", cfg)
+		}
+		controller := filledPort(t, cfg.ControllerPort, 27891)
+		ai := filledPort(t, cfg.AIDedicatedPort, 27892)
+		speed := filledPort(t, cfg.SpeedTestPort, 27893)
+		if brand.Current().RandomPorts {
+			seen := map[int]bool{27901: true}
+			for _, p := range []int{controller, ai, speed} {
+				if seen[p] {
+					t.Fatalf("duplicate generated port %d", p)
+				}
+				seen[p] = true
+			}
+		}
 		want := CoreSettings{
 			Enabled:         true,
 			MixedPort:       27901,
-			ControllerPort:  27891,
-			AIDedicatedPort: 27892,
-			SpeedTestPort:   27893,
+			ControllerPort:  controller,
+			AIDedicatedPort: ai,
+			SpeedTestPort:   speed,
 			Secret:          "kept-secret",
 			Mode:            "rule",
 			BypassCN:        true,
@@ -764,5 +779,47 @@ func TestLegacyAppSettingsKeepAIAndLaunchOverrides(t *testing.T) {
 	d, on, manual := c.Selection(true)
 	if d != DefaultSelectionPolicy() || !on || manual {
 		t.Fatalf("unexpected daily state %+v", c)
+	}
+}
+
+// filledPort accepts the profile's generated port policy for zero fields:
+// random high ports for stealth builds, the documented defaults otherwise.
+func filledPort(t *testing.T, got, fallback int) int {
+	t.Helper()
+	if !brand.Current().RandomPorts {
+		if got != fallback {
+			t.Fatalf("port = %d, want %d", got, fallback)
+		}
+		return fallback
+	}
+	if got < 35000 || got >= 58000 {
+		t.Fatalf("random port %d outside 35000-58000", got)
+	}
+	return got
+}
+
+func checkNewPorts(t *testing.T, cfg CoreSettings) {
+	t.Helper()
+	ports := []int{cfg.MixedPort, cfg.ControllerPort, cfg.AIDedicatedPort, cfg.SpeedTestPort}
+	seen := map[int]bool{}
+	for _, p := range ports {
+		if p == 0 || seen[p] {
+			t.Fatalf("ports = %v", ports)
+		}
+		seen[p] = true
+	}
+	if brand.Current().RandomPorts {
+		for _, p := range ports {
+			if p < 35000 || p >= 58000 {
+				t.Fatalf("random port %d outside 35000-58000", p)
+			}
+		}
+		return
+	}
+	want := []int{27890, 27891, 27892, 27893}
+	for i, p := range ports {
+		if p != want[i] {
+			t.Fatalf("ports = %v", ports)
+		}
 	}
 }

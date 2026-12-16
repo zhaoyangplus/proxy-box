@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/platform"
 )
 
@@ -136,7 +137,7 @@ func (l *Lock) Release() {
 }
 
 func socketPath(lockPath string) string {
-	return filepath.Join(filepath.Dir(lockPath), "proxy-box.sock")
+	return filepath.Join(filepath.Dir(lockPath), brand.Current().SockFileName)
 }
 
 func ping(path string) {

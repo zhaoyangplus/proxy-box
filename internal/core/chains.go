@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/clashscript"
 )
 
@@ -46,12 +47,12 @@ func ChainStep(c clashscript.Chain, i int) string {
 	if i == len(c.Hops)-1 {
 		return c.Group()
 	}
-	return fmt.Sprintf("PB-HOP-%s-%d", c.ID, i+1)
+	return fmt.Sprintf("%s%s-%d", brand.Current().HopPrefix, c.ID, i+1)
 }
 
 // ChainProvider names the isolated subscription used for a single hop.
 func ChainProvider(c clashscript.Chain, i int) string {
-	return "PB-SRC-" + ChainStep(c, i)
+	return brand.Current().SrcPrefix + ChainStep(c, i)
 }
 
 func (p chainPlan) writeProviders(b *strings.Builder, providerKey string) {

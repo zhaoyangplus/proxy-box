@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"proxy-box/internal/brand"
 )
 
 // Info describes the machine the UI and updater should target.
@@ -41,7 +43,7 @@ func homeDir() (string, error) {
 }
 
 func overrideConfigDir() (string, bool, error) {
-	dir := os.Getenv("PROXYBOX_HOME")
+	dir := os.Getenv(brand.Current().HomeEnvVar)
 	if dir == "" {
 		return "", false, nil
 	}
@@ -63,4 +65,12 @@ func joinHome(elem ...string) (string, error) {
 	}
 	parts := append([]string{home}, elem...)
 	return ensure(filepath.Join(parts...))
+}
+
+func configLockFile() (string, error) {
+	dir, err := ConfigBaseDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, brand.Current().LockFileName), nil
 }

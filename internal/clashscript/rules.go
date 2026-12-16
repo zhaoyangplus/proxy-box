@@ -1,6 +1,10 @@
 package clashscript
 
-import "runtime"
+import (
+	"runtime"
+
+	"proxy-box/internal/brand"
+)
 
 // RestrictedRegionFilter is the mihomo exclude-filter shared by the AI groups.
 const RestrictedRegionFilter = `(?i)香港|🇭🇰|Hong Kong|港\d|hktj|hkbn|hkt|澳门|🇲🇴|Macau|中国|大陆|🇨🇳|China|俄罗斯|🇷🇺|Russia|(^|[^a-z])(hk|mo|cn|ru)([^a-z]|$)|剩余|流量|到期|官网|套餐|重置|订阅|网址`
@@ -8,12 +12,13 @@ const RestrictedRegionFilter = `(?i)香港|🇭🇰|Hong Kong|港\d|hktj|hkbn|hk
 // InfoNodeExcludeFilter drops subscription info pseudo-nodes from everyday groups.
 const InfoNodeExcludeFilter = `(?i)剩余|流量|到期|官网|套餐|重置|订阅|网址|失联|群|邀请|距离|下次|说明|过期|维护|故障|通知`
 
-const (
-	AIGroupName           = "🤖 AI-IDE"
-	AIAutoName            = "⚡ AI-Auto"
-	SpeedTestGroupName    = "🧪 SPEEDTEST"
-	DedicatedListenerName = "proxybox-ai-dedicated"
-	SpeedTestListenerName = "proxybox-speedtest"
+// Group and listener names come from the active build profile.
+var (
+	AIGroupName           = brand.Current().AIGroupName
+	AIAutoName            = brand.Current().AIAutoName
+	SpeedTestGroupName    = brand.Current().SpeedTestGroupName
+	DedicatedListenerName = brand.Current().DedicatedListenerName
+	SpeedTestListenerName = brand.Current().SpeedTestListenerName
 )
 
 // AppIDs is the stable order used when rendering rules and listing enabled apps.
@@ -101,14 +106,10 @@ func OwnProcess(goos, goarch string) string {
 	if !knownTarget(goos, goarch) {
 		return ""
 	}
-	switch goos {
-	case "windows":
-		return "ProxyBox.exe"
-	case "darwin":
-		return "ProxyBox"
-	default:
-		return "proxy-box"
+	if brand.Stealth() {
+		return brand.Current().HostBinaryName
 	}
+	return brand.OfficialFor(goos).HostBinaryName
 }
 
 func knownTarget(goos, goarch string) bool {

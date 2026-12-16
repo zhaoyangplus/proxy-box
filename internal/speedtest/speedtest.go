@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"proxy-box/internal/brand"
 )
 
 const (
@@ -28,11 +30,11 @@ const (
 	DefaultNodeTimeout  = 6 * time.Second
 	DefaultDialTimeout  = 3 * time.Second
 
-	// GroupName is the only selector the runner switches.
-	GroupName = "🧪 SPEEDTEST"
-
 	minBytes = 32 << 10
 )
+
+// GroupName is the only selector the runner switches.
+var GroupName = brand.Current().SpeedTestGroupName
 
 // Result is one finished node.
 type Result struct {
@@ -548,8 +550,9 @@ func skipped(node Node) bool {
 	case "DIRECT", "REJECT":
 		return true
 	}
+	prof := brand.Current()
 	switch node.Name {
-	case "⚡ AUTO", "⚡ AI-Auto":
+	case prof.BrowsingAutoName, prof.AIAutoName, prof.AIGroupName, "⚡ AUTO", "⚡ AI-Auto":
 		return true
 	}
 	return false

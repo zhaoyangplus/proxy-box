@@ -63,7 +63,7 @@ func TestSelectionSettingsPersistence(t *testing.T) {
 func TestIndependentSelectionSchedules(t *testing.T) {
 	useTempConfig(t)
 	const daily = core.ProxyGroupName
-	const ai = mihomo.AIGroupName
+	ai := mihomo.AIGroupName
 	var mu sync.Mutex
 	active := map[string]string{daily: "Slow", ai: "Slow"}
 	probes := map[string]int{}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/clashscript"
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
@@ -288,9 +289,9 @@ func nodeSelectMessage(group, node string, live *mihomo.LiveNodeStatus) string {
 			resolved = live.ResolvedNode
 		}
 		if node == clashscript.AIAutoName {
-			return fmt.Sprintf("Proxy Box 专属通道已切回自动优选：%s", resolved)
+			return fmt.Sprintf("%s 专属通道已切回自动优选：%s", brand.Current().AppName, resolved)
 		}
-		return fmt.Sprintf("Proxy Box 专属通道已锁定节点：%s", resolved)
+		return fmt.Sprintf("%s 专属通道已锁定节点：%s", brand.Current().AppName, resolved)
 	}
 	shown := node
 	if node == core.BrowsingAutoName && live != nil && live.ExternalNode != "" {

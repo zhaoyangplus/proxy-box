@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"proxy-box/internal/brand"
 	"proxy-box/ui"
 )
 
@@ -47,9 +48,9 @@ func NewServerHandler(origin *url.URL, password [32]byte, mux *http.ServeMux) (*
 		return nil, err
 	}
 	index = bytes.Replace(index, []byte("<html "), []byte(`<html data-server="true" `), 1)
-	name := "pb_admin"
+	name := brand.Current().CookiePrefix + "_admin"
 	if origin.Scheme == "https" {
-		name = "__Host-pb_admin"
+		name = "__Host-" + name
 	}
 	return &ServerHandler{origin: origin, password: password, mux: mux, index: index, cookie: name, sessions: make(map[string]adminSession)}, nil
 }
@@ -63,7 +64,7 @@ func (s *ServerHandler) login(w http.ResponseWriter, r *http.Request) {
 	render := func(code int, message string) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code)
-		_ = loginForm.Execute(w, message)
+		_ = loginForm.Execute(w, struct{ AppName, Error string }{AppName: brand.Current().AppName, Error: message})
 	}
 	if r.Method == http.MethodGet {
 		render(200, "")

@@ -8,9 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"proxy-box/internal/brand"
 )
 
-const launchdPlist = "/Library/LaunchDaemons/app.proxybox.tun.plist"
+var launchdPlist = filepath.Join("/Library/LaunchDaemons", brand.Current().TunLaunchdLabel+".plist")
 
 func InstallPlan(string) (string, error) { return "launchd", nil }
 
@@ -18,7 +20,7 @@ func serviceStatus(ctx context.Context) Status {
 	_, err := os.Stat(launchdPlist)
 	st := Status{Mode: "launchd", Known: os.IsNotExist(err), Installed: err == nil}
 	if st.Installed {
-		out, err := exec.CommandContext(ctx, "launchctl", "print", "system/app.proxybox.tun").Output()
+		out, err := exec.CommandContext(ctx, "launchctl", "print", "system/"+brand.Current().TunLaunchdLabel).Output()
 		st.Known = err == nil
 		st.Running = strings.Contains(string(out), "state = running")
 	}
@@ -49,7 +51,7 @@ func xmlEscape(s string) string {
 }
 
 func Uninstall(string) error {
-	script := "launchctl bootout system /Library/LaunchDaemons/app.proxybox.tun.plist; rm -f /Library/LaunchDaemons/app.proxybox.tun.plist /var/run/proxybox-tun.sock"
+	script := "launchctl bootout system " + launchdPlist + "; rm -f " + launchdPlist + " " + filepath.Join("/var/run", brand.Current().TunSocketName)
 	return exec.Command("osascript", "-e", "do shell script \""+escapeApple(script)+"\" with administrator privileges").Run()
 }
 

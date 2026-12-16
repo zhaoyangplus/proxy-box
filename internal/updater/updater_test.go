@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"proxy-box/internal/brand"
 )
 
 func hostAssetName() string {
@@ -48,6 +50,7 @@ func TestCompareVersions(t *testing.T) {
 }
 
 func TestCheckLatest(t *testing.T) {
+	skipIfUpdatesDisabled(t)
 	wantAsset := hostAssetName()
 	wantURL := "https://example.com/" + wantAsset
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -189,6 +192,7 @@ func releaseBody(downloadURL, digest string, size int) string {
 }
 
 func TestCheckLatestPinsRepoAndDigest(t *testing.T) {
+	skipIfUpdatesDisabled(t)
 	const digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	var path string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -216,6 +220,7 @@ func TestCheckLatestPinsRepoAndDigest(t *testing.T) {
 }
 
 func TestPrepareRejectsUnsafeAssetURL(t *testing.T) {
+	skipIfUpdatesDisabled(t)
 	payload := peBytes(0x22, 80)
 	digest := digestOf(payload)
 	cases := []struct {
@@ -245,6 +250,7 @@ func TestPrepareRejectsUnsafeAssetURL(t *testing.T) {
 }
 
 func TestPrepareRejectsMissingDigest(t *testing.T) {
+	skipIfUpdatesDisabled(t)
 	assetURL := "https://github.com/zhaoyangplus/proxy-box/releases/download/v2.4.0/ProxyBox.exe"
 	u := New("v1.0.0")
 	u.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -260,6 +266,7 @@ func TestPrepareRejectsMissingDigest(t *testing.T) {
 }
 
 func TestApplyRejectsForeignRedirect(t *testing.T) {
+	skipIfUpdatesDisabled(t)
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "ProxyBox.exe")
 	original := peBytes(0x11, 80)
@@ -303,6 +310,7 @@ func TestApplyRejectsForeignRedirect(t *testing.T) {
 }
 
 func TestApplyDigestMismatchLeavesBinary(t *testing.T) {
+	skipIfUpdatesDisabled(t)
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "ProxyBox.exe")
 	original := peBytes(0x11, 80)
@@ -351,6 +359,7 @@ func TestApplyDigestMismatchLeavesBinary(t *testing.T) {
 }
 
 func TestApplyHappyPath(t *testing.T) {
+	skipIfUpdatesDisabled(t)
 	dir := t.TempDir()
 	var exe string
 	var payload, wantInstalled []byte
@@ -433,5 +442,12 @@ func TestApplyHappyPath(t *testing.T) {
 	}
 	if spawned != exe {
 		t.Fatalf("spawned %q", spawned)
+	}
+}
+
+func skipIfUpdatesDisabled(t *testing.T) {
+	t.Helper()
+	if brand.Current().DisableUpdate {
+		t.Skip("updates are disabled by the active build profile")
 	}
 }

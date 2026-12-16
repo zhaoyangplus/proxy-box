@@ -7,11 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"proxy-box/internal/brand"
 )
 
 func TestUnixBackupPath(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("PROXYBOX_HOME", dir)
+	t.Setenv(brand.Current().HomeEnvVar, dir)
 	got, err := unixBackupPath()
 	if err != nil {
 		t.Fatal(err)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/clashscript"
 	"proxy-box/internal/mihomo"
 
@@ -16,7 +17,7 @@ import (
 )
 
 func TestRenderSpecAndGolden(t *testing.T) {
-	if clashscript.AIGroupName != mihomo.AIGroupName || clashscript.AIAutoName != mihomo.AIAutoName || clashscript.SpeedTestGroupName != "🧪 SPEEDTEST" {
+	if clashscript.AIGroupName != mihomo.AIGroupName || clashscript.AIAutoName != mihomo.AIAutoName || clashscript.SpeedTestGroupName != brand.Current().SpeedTestGroupName {
 		t.Fatalf("group names diverged")
 	}
 	cases := []struct {
@@ -57,7 +58,7 @@ func TestRenderSpecAndGolden(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertRendered(t, got, tc.params, tc.providers, tc.bypass && tc.geo)
-			if runtime.GOOS == "windows" {
+			if runtime.GOOS == "windows" && !brand.Stealth() {
 				compareGolden(t, tc.name+".yaml", got)
 			}
 		})
@@ -90,7 +91,7 @@ func TestRenderEnabledAppRules(t *testing.T) {
 		t.Fatalf("processes %v want %v", procs, wantProc)
 	}
 	if runtime.GOOS == "windows" {
-		winProc := []string{"ProxyBox.exe", "Cursor.exe", "Antigravity.exe", "language_server_windows_x64.exe", "language_server_windows_arm64.exe", "agy.exe", "codex.exe", "Codex.exe", "codex-plus-plus.exe"}
+		winProc := []string{brand.Current().HostBinaryName, "Cursor.exe", "Antigravity.exe", "language_server_windows_x64.exe", "language_server_windows_arm64.exe", "agy.exe", "codex.exe", "Codex.exe", "codex-plus-plus.exe"}
 		if strings.Join(procs, ",") != strings.Join(winProc, ",") {
 			t.Fatalf("windows processes %v", procs)
 		}
@@ -118,7 +119,7 @@ func TestRenderTUNDNSModeAndSelectionPersistence(t *testing.T) {
 		wantMode      string
 		wantStore     bool
 	}{
-		{name: "defaults", wantMode: "fake-ip", wantStore: true},
+		{name: "defaults", wantMode: brand.Current().DNSMode, wantStore: brand.Current().StoreSelected},
 		{name: "explicit redir-host", dnsMode: " REDIR-HOST ", storeSelected: &storeSelected, wantMode: "redir-host"},
 	}
 	for _, tc := range cases {
@@ -206,7 +207,7 @@ func assertRendered(t *testing.T, raw string, params ConfigParams, providers []P
 	if doc.AllowLan || doc.BindAddress != "127.0.0.1" || doc.FindProcessMode != "always" {
 		t.Fatalf("bind/lan/process %+v", doc)
 	}
-	if doc.DNS.Enable || !doc.Profile.StoreSelected {
+	if doc.DNS.Enable || doc.Profile.StoreSelected != brand.Current().StoreSelected {
 		t.Fatalf("dns/profile %+v %+v", doc.DNS, doc.Profile)
 	}
 	if !doc.UnifiedDelay || !doc.TCPConcurrent || doc.KeepAliveInterval != 30 {

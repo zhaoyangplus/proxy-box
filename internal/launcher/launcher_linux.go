@@ -68,7 +68,7 @@ func CreateProxyDesktopShortcut(targetID, shortcutTitle, targetExePath string) (
 	if targetExePath != "" {
 		icon = targetExePath
 	}
-	path := filepath.Join(desktop, "ProxyBox-"+shortcutTitle+".desktop")
+	path := filepath.Join(desktop, shortcutPrefix()+shortcutTitle+".desktop")
 	text := DesktopEntryText(shortcutTitle, selfExe, targetID, filepath.Dir(selfExe), icon)
 	if err := writeExecFile(path, text); err != nil {
 		return "", fmt.Errorf("创建桌面快捷方式失败: %w", err)

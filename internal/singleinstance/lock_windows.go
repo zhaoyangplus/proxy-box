@@ -8,9 +8,9 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-)
 
-const mutexName = `Local\ProxyBoxSingleInstanceMutex_v1`
+	"proxy-box/internal/brand"
+)
 
 // ErrAlreadyRunning means another Proxy Box process owns the session.
 var ErrAlreadyRunning = errors.New("proxy box is already running")
@@ -28,7 +28,7 @@ type Options struct {
 
 // Acquire takes the Windows mutex. A running instance is focused and reported as ErrAlreadyRunning.
 func Acquire(opt Options) (*Lock, error) {
-	name, err := windows.UTF16PtrFromString(mutexName)
+	name, err := windows.UTF16PtrFromString(brand.Current().WindowsMutexName)
 	if err != nil {
 		return nil, err
 	}

@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"proxy-box/internal/brand"
 )
 
-const sessionCookieName = "pb_session"
+var sessionCookieName = brand.Current().CookiePrefix + "_session"
 
 // apiMethods is the method allow-list for /api/*. GET is only the read routes.
 var apiMethods = map[string][]string{

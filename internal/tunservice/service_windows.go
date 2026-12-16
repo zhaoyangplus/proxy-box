@@ -16,10 +16,14 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
+
+	"proxy-box/internal/brand"
 )
 
+// ServiceName is the Windows service name for the active build profile.
+var ServiceName = brand.Current().TunServiceName
+
 const (
-	ServiceName                  = "ProxyBoxTunService"
 	seeMaskNoCloseProcess        = 0x00000040
 	serviceWait                  = 20 * time.Second
 	stillActive           uint32 = 259
@@ -170,7 +174,7 @@ func openOrCreateService(m *mgr.Mgr, exe, coreDir string) (*mgr.Service, bool, e
 
 func createService(m *mgr.Mgr, exe, coreDir string) (*mgr.Service, error) {
 	cfg := mgr.Config{
-		DisplayName: "Proxy Box TUN",
+		DisplayName: brand.Current().TunDisplayName,
 		StartType:   mgr.StartAutomatic,
 	}
 	return m.CreateService(ServiceName, exe, cfg, "--tun-service", "--service-core", coreDir)
@@ -181,7 +185,7 @@ func updateServiceCommand(s *mgr.Service, exe, coreDir string) error {
 	if err != nil {
 		return err
 	}
-	cfg.DisplayName = "Proxy Box TUN"
+	cfg.DisplayName = brand.Current().TunDisplayName
 	cfg.StartType = mgr.StartAutomatic
 	cfg.BinaryPathName = serviceCommand(exe, coreDir)
 	return s.UpdateConfig(cfg)

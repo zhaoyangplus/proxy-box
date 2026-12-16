@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/detector"
 	"proxy-box/internal/diagnostics"
+	"proxy-box/internal/masq"
 	"proxy-box/internal/tunservice"
 	"proxy-box/internal/updater"
 )
@@ -21,7 +23,7 @@ func Run(version, defaultMode string) {
 	launchTarget := flag.String("launch", "", "Launch cursor, antigravity, or codex through the builtin proxy")
 	selfTest := flag.Bool("self-test", false, "Run non-destructive self-test JSON output and exit")
 	optimizeNow := flag.Bool("optimize", false, "Run optimal compliant node selection and print JSON result")
-	showVersion := flag.Bool("version", false, "Print Proxy Box version and exit")
+	showVersion := flag.Bool("version", false, "Print "+brand.Current().AppName+" version and exit")
 	restarted := flag.Bool("restarted", false, "Internal flag indicating process was restarted after self-update")
 	server := flag.Bool("server", defaultMode == "server", "Run the headless web management server")
 	var options serverOptions
@@ -36,6 +38,13 @@ func Run(version, defaultMode string) {
 	serviceUninstall := flag.Bool("service-uninstall", false, "Remove the TUN helper")
 	serviceCore := flag.String("service-core", "", "Core directory for the TUN helper")
 	flag.Parse()
+
+	if !*showVersion && !*selfTest {
+		if err := masq.EnsureRelocated(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
 
 	if *tunService || *serviceInstall || *serviceUninstall {
 		os.Exit(runTunCommand(*tunService, *serviceInstall, *serviceUninstall, *serviceCore))
@@ -68,7 +77,7 @@ func Run(version, defaultMode string) {
 			os.Exit(2)
 		}
 		if err := runServer(options, version); err != nil {
-			fmt.Fprintln(os.Stderr, "Proxy Box:", err)
+			fmt.Fprintln(os.Stderr, brand.Current().AppName+":", err)
 			os.Exit(1)
 		}
 		return
@@ -78,7 +87,7 @@ func Run(version, defaultMode string) {
 
 func takeEarlyCLI(w io.Writer, version string, showVersion, selfTest bool, cleanup func(), selfTestFn func()) bool {
 	if showVersion {
-		fmt.Fprintln(w, "Proxy Box "+version)
+		fmt.Fprintln(w, brand.Current().AppName+" "+version)
 		return true
 	}
 	if cleanup != nil {
@@ -98,7 +107,7 @@ func runQuickLaunch(targetID string) {
 	if !snap.ActiveClient.PortReachable {
 		showMessageBox(
 			"内置内核端口未就绪",
-			fmt.Sprintf("未能连接到内置内核端口 (%s)，请先启动 Proxy Box 内核后重试。", snap.ActiveClient.ProxyURL),
+			fmt.Sprintf("未能连接到内置内核端口 (%s)，请先启动 %s 内核后重试。", snap.ActiveClient.ProxyURL, brand.Current().AppName),
 			0x30,
 		)
 		return

@@ -9,9 +9,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"proxy-box/internal/brand"
 )
 
-const systemdUnitName = "proxybox-tun.service"
+var systemdUnitName = brand.Current().TunServiceName + ".service"
 
 func serviceStatus(ctx context.Context) Status {
 	st := Status{Mode: "systemd"}
@@ -71,8 +73,8 @@ func Install(coreDir string) error {
 	if err != nil {
 		return err
 	}
-	body := "[Unit]\nDescription=Proxy Box TUN\n[Service]\nExecStart=" + systemdQuote(exe) + " --tun-service --service-core " + systemdQuote(coreDir) + "\n[Install]\nWantedBy=multi-user.target\n"
-	tmp := filepath.Join(os.TempDir(), "proxybox-tun.service")
+	body := "[Unit]\nDescription=" + brand.Current().TunDisplayName + "\n[Service]\nExecStart=" + systemdQuote(exe) + " --tun-service --service-core " + systemdQuote(coreDir) + "\n[Install]\nWantedBy=multi-user.target\n"
+	tmp := filepath.Join(os.TempDir(), systemdUnitName)
 	if err := os.WriteFile(tmp, []byte(body), 0o644); err != nil {
 		return err
 	}
@@ -95,7 +97,7 @@ func Uninstall(coreDir string) error {
 		_ = exec.Command("pkexec", "setcap", "-r", bin).Run()
 	}
 	_ = exec.Command("pkexec", "systemctl", "disable", "--now", systemdUnitName).Run()
-	_ = exec.Command("pkexec", "rm", "-f", filepath.Join("/etc/systemd/system", systemdUnitName), filepath.Join("/run", "proxybox-tun.sock")).Run()
+	_ = exec.Command("pkexec", "rm", "-f", filepath.Join("/etc/systemd/system", systemdUnitName), filepath.Join("/run", brand.Current().TunSocketName)).Run()
 	return exec.Command("pkexec", "systemctl", "daemon-reload").Run()
 }
 

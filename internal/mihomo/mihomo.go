@@ -17,10 +17,13 @@ import (
 	"proxy-box/internal/clashscript"
 )
 
+var (
+	AIGroupName        = clashscript.AIGroupName
+	AIAutoName         = clashscript.AIAutoName
+	speedTestGroupName = clashscript.SpeedTestGroupName
+)
+
 const (
-	AIGroupName          = "🤖 AI-IDE"
-	AIAutoName           = "⚡ AI-Auto"
-	speedTestGroupName   = clashscript.SpeedTestGroupName
 	TestURL              = "http://www.gstatic.com/generate_204"
 	groupDelayTimeoutMs  = 5000
 	singleNodeDelayMs    = 5000

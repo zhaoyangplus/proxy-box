@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
 	"proxy-box/internal/detector"
@@ -331,10 +332,10 @@ func TestNodeSelectMessageUsesSwitchedNode(t *testing.T) {
 	if got := nodeSelectMessage("PROXY", "alpha", nil); got != "已切换 PROXY 节点：alpha" {
 		t.Fatalf("nil live = %s", got)
 	}
-	if got := nodeSelectMessage(mihomo.AIGroupName, "US01", live); got != "Proxy Box 专属通道已锁定节点：SG03" {
+	if got := nodeSelectMessage(mihomo.AIGroupName, "US01", live); got != brand.Current().AppName+" 专属通道已锁定节点：SG03" {
 		t.Fatalf("AI = %s", got)
 	}
-	if got := nodeSelectMessage("", mihomo.AIAutoName, live); got != "Proxy Box 专属通道已切回自动优选：SG03" {
+	if got := nodeSelectMessage("", mihomo.AIAutoName, live); got != brand.Current().AppName+" 专属通道已切回自动优选：SG03" {
 		t.Fatalf("AI auto = %s", got)
 	}
 }

@@ -3,6 +3,7 @@ package app
 import (
 	"net/http"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/platform"
 	"proxy-box/internal/updater"
 	"proxy-box/internal/web"
@@ -10,10 +11,15 @@ import (
 
 func handleVersion(appUpdater *updater.Updater) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
+		repoURL, releasesURL := appUpdater.RepoURL(), appUpdater.ReleasesURL()
+		if brand.Current().DisableUpdate {
+			repoURL, releasesURL = "", ""
+		}
 		web.WriteJSON(rw, http.StatusOK, map[string]any{
+			"appName":     brand.Current().AppName,
 			"version":     appUpdater.CurrentVersion,
-			"repoUrl":     appUpdater.RepoURL(),
-			"releasesUrl": appUpdater.ReleasesURL(),
+			"repoUrl":     repoURL,
+			"releasesUrl": releasesURL,
 			"platform":    platform.Current(),
 		})
 	}

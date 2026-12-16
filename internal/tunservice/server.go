@@ -12,13 +12,17 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"proxy-box/internal/brand"
+	"proxy-box/internal/masq"
 )
 
 const (
 	DefaultWatchInterval = 5 * time.Second
 	DefaultGrace         = 3 * time.Second
-	tokenHeader          = "X-ProxyBox-Service-Token"
 )
+
+var tokenHeader = brand.Current().IPCAuthHeader
 
 // Options configures a loopback IPC server.
 type Options struct {
@@ -140,6 +144,8 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
+	childDone := make(chan struct{})
+	masq.KeepChildComm(cmd.Process.Pid, brand.Current().CoreCommName, childDone)
 	s.mu.Lock()
 	old := s.cmd
 	s.cmd = cmd
@@ -151,6 +157,7 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	}
 	go func() {
 		_ = cmd.Wait()
+		close(childDone)
 		s.mu.Lock()
 		if s.cmd == cmd {
 			s.cmd = nil

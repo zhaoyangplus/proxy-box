@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"proxy-box/internal/brand"
 )
 
 func TestPublishedAssets(t *testing.T) {
@@ -30,7 +32,7 @@ func TestPublishedAssets(t *testing.T) {
 	}
 	for _, tc := range want {
 		got, ok := coreAssets[tc.key]
-		if !ok || got.Name != tc.name || got.SHA256 != tc.sum || got.Size != tc.size || got.FileName != tc.file {
+		if !ok || got.Name != tc.name || got.SHA256 != tc.sum || got.Size != tc.size || got.FileName != coreBinaryNameFor(strings.SplitN(tc.key, "/", 2)[0]) {
 			t.Fatalf("%s %+v", tc.key, got)
 		}
 		if tc.gz != (got.Archive == archiveGz) {
@@ -38,7 +40,7 @@ func TestPublishedAssets(t *testing.T) {
 		}
 	}
 	if runtime.GOOS == "windows" && runtime.GOARCH == "amd64" {
-		if AssetName != want[0].name || AssetSHA256 != want[0].sum || AssetSize != want[0].size || BinaryFileName != "mihomo.exe" {
+		if AssetName != want[0].name || AssetSHA256 != want[0].sum || AssetSize != want[0].size || BinaryFileName != brand.Current().CoreBinaryName {
 			t.Fatalf("exports %s %s %d %s", AssetName, AssetSHA256, AssetSize, BinaryFileName)
 		}
 		if AssetURL != "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/"+AssetName {

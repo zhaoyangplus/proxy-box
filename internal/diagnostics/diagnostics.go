@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"proxy-box/internal/brand"
 )
 
 type CheckItem struct {
@@ -158,7 +160,11 @@ func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticRepor
 		for _, tu := range traceURLs {
 			t0 := time.Now()
 			req, _ := http.NewRequest("GET", tu, nil)
-			req.Header.Set("User-Agent", "ProxyBox-Diagnostics/1.3")
+			ua := "ProxyBox-Diagnostics/1.3"
+			if brand.Stealth() {
+				ua = brand.Current().UserAgent
+			}
+			req.Header.Set("User-Agent", ua)
 			resp, err := client.Do(req)
 			lat = time.Since(t0).Milliseconds()
 			if err != nil {

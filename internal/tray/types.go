@@ -1,5 +1,7 @@
 package tray
 
+import "proxy-box/internal/brand"
+
 const (
 	MenuShowWindow     = 1001
 	MenuLaunchAntigrav = 1002
@@ -31,7 +33,7 @@ type MenuItem struct {
 // StandardItems is the menu that existed before the proxy controls.
 func StandardItems() []MenuItem {
 	return []MenuItem{
-		{ID: MenuShowWindow, Label: "打开 Proxy Box 控制台"},
+		{ID: MenuShowWindow, Label: "打开 " + brand.Current().AppName + " 控制台"},
 		{Separator: true},
 		{ID: MenuLaunchAntigrav, Label: "免 TUN 代理启动 Antigravity"},
 		{ID: MenuLaunchCursor, Label: "免 TUN 代理启动 Cursor"},

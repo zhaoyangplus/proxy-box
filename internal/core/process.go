@@ -19,6 +19,36 @@ type running struct {
 	done     chan struct{}
 }
 
+func (r *running) watchLog(path string) {
+	if path == "" {
+		return
+	}
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-r.stopLog:
+			return
+		case <-tick.C:
+			_ = trimLogIfLarge(path, maxLogBytes)
+		}
+	}
+}
+
+func attachLog(cmd *exec.Cmd, logf *os.File) {
+	if logf == nil {
+		return
+	}
+	cmd.Stdout = logf
+	cmd.Stderr = logf
+}
+
+func closeLog(logf *os.File) {
+	if logf != nil {
+		_ = logf.Close()
+	}
+}
+
 func beginRun(cmd *exec.Cmd, workDir, logPath string, logf *os.File, job uintptr) *running {
 	r := &running{
 		cmd:     cmd,
@@ -34,19 +64,6 @@ func beginRun(cmd *exec.Cmd, workDir, logPath string, logf *os.File, job uintptr
 		close(r.done)
 	}()
 	return r
-}
-
-func (r *running) watchLog(path string) {
-	tick := time.NewTicker(time.Second)
-	defer tick.Stop()
-	for {
-		select {
-		case <-r.stopLog:
-			return
-		case <-tick.C:
-			_ = trimLogIfLarge(path, maxLogBytes)
-		}
-	}
 }
 
 func (r *running) stopMonitor() {
@@ -74,7 +91,12 @@ func closeRunLog(r *running) {
 	r.logFile = nil
 }
 
+// openLog opens the kernel log for appending. An empty path disables log output:
+// the child starts with nil Stdout/Stderr, which os/exec sends to the null device.
 func openLog(path string) (*os.File, error) {
+	if path == "" {
+		return nil, nil
+	}
 	if err := trimLogIfLarge(path, maxLogBytes); err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}

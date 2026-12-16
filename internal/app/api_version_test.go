@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/platform"
 	"proxy-box/internal/updater"
 )
@@ -27,7 +28,14 @@ func TestHandleVersionIncludesPlatform(t *testing.T) {
 	if body["version"] != appVersion {
 		t.Fatalf("version %#v", body["version"])
 	}
-	if body["repoUrl"] != u.RepoURL() || body["releasesUrl"] != u.ReleasesURL() {
+	if body["appName"] != brand.Current().AppName {
+		t.Fatalf("appName %#v", body["appName"])
+	}
+	wantRepo, wantReleases := u.RepoURL(), u.ReleasesURL()
+	if brand.Current().DisableUpdate {
+		wantRepo, wantReleases = "", ""
+	}
+	if body["repoUrl"] != wantRepo || body["releasesUrl"] != wantReleases {
 		t.Fatalf("urls %#v", body)
 	}
 	raw, ok := body["platform"].(map[string]any)

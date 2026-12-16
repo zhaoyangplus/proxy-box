@@ -23,15 +23,18 @@ import (
 	"sync/atomic"
 	"time"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/platform"
 )
 
 const (
 	ConfigFileName = "config.yaml"
-	LogFileName    = "mihomo.log"
 
 	maxAssetBytes = 64 << 20
 )
+
+// LogFileName is the kernel log file beside config.yaml; empty disables log output.
+var LogFileName = brand.Current().CoreLogName
 
 var maxEXEBytes int64 = 96 << 20
 
@@ -39,9 +42,9 @@ var (
 	ErrHashMismatch = errors.New("sha256 mismatch")
 	ErrNoPE         = errors.New("file is not a PE executable")
 
-	currentExecutable   = os.Executable
-	assetURL            = AssetURL
-	assetMirrors        = []string{
+	currentExecutable = os.Executable
+	assetURL          = AssetURL
+	assetMirrors      = []string{
 		"https://gh-proxy.org/",
 		"https://ghfast.top/",
 		"https://gh-proxy.com/",
@@ -541,7 +544,7 @@ func stallPoll(stall time.Duration) time.Duration {
 }
 
 func curlAttempt(ctx context.Context, curl, dest, proxyURL, rawURL string) error {
-	args := []string{"-sS", "-L", "--fail", "--connect-timeout", "10", "-C", "-", "-A", "proxy-box", "-o", dest, "-x", proxyURL}
+	args := []string{"-sS", "-L", "--fail", "--connect-timeout", "10", "-C", "-", "-A", brand.Current().UserAgent, "-o", dest, "-x", proxyURL}
 	if proxyURL != "" {
 		args = append(args, "--noproxy", "")
 	}
@@ -569,7 +572,7 @@ func httpAttempt(ctx context.Context, spec fetchSpec, have int64, total *atomic.
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "proxy-box")
+	req.Header.Set("User-Agent", brand.Current().UserAgent)
 	if have > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
 	}
@@ -728,7 +731,8 @@ func chooseMember(files []*zip.File) (*zip.File, error) {
 			continue
 		}
 		n++
-		if strings.Contains(strings.ToLower(base), "mihomo") {
+		lower := strings.ToLower(base)
+		if strings.Contains(lower, "mihomo") || lower == strings.ToLower(brand.Current().CoreBinaryName) {
 			return f, nil
 		}
 		if chosen == nil {

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"proxy-box/internal/brand"
 )
 
 const mihomoPidFile = "mihomo.pid"
@@ -28,17 +30,16 @@ func startChild(binary, workDir, logPath string, args []string) (*running, error
 	}
 	cmd := exec.Command(binary, args...)
 	cmd.Dir = workDir
-	cmd.Stdout = logf
-	cmd.Stderr = logf
+	attachLog(cmd, logf)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
-		_ = logf.Close()
+		closeLog(logf)
 		return nil, err
 	}
 	if err := writeMihomoPid(workDir, cmd.Process.Pid); err != nil {
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_, _ = cmd.Process.Wait()
-		_ = logf.Close()
+		closeLog(logf)
 		return nil, err
 	}
 	return beginRun(cmd, workDir, logPath, logf, 0), nil
@@ -116,5 +117,6 @@ func processIsMihomo(pid int) bool {
 	if err != nil {
 		return false
 	}
-	return filepath.Base(strings.TrimSpace(string(out))) == "mihomo"
+	base := filepath.Base(strings.TrimSpace(string(out)))
+	return base == brand.Current().CoreBinaryName || base == brand.MihomoBinaryName
 }

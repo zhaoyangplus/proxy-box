@@ -38,6 +38,59 @@ fi
 
 dist=${PROXYBOX_DIST:-$root/dist}
 mkdir -p "$dist"
+
+if [ "${STEALTH:-0}" = "1" ]; then
+  stealth_version=${STEALTH_VERSION:-10.0.19041.1}
+  brandinfo=$(go run -tags stealth ./scripts/brandinfo linux)
+  host=$(printf '%s\n' "$brandinfo" | sed -n 's/^host=//p')
+  core_name=$(printf '%s\n' "$brandinfo" | sed -n 's/^core=//p')
+  if [ -z "$host" ] || [ -z "$core_name" ]; then
+    echo "brandinfo did not return host and core names" >&2
+    exit 1
+  fi
+  for arch in $arches; do
+    case $arch in
+      amd64|arm64) ;;
+      *)
+        echo "unsupported arch: $arch" >&2
+        exit 1
+        ;;
+    esac
+    stage=$(mktemp -d)
+    pack=$stage/$host-linux-$arch
+    mkdir -p "$pack"
+    CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -buildvcs=false \
+      -tags "webonly stealth" \
+      -ldflags "-s -w -buildid= -X main.appVersion=${stealth_version}" \
+      -o "$pack/$host" .
+    chmod 755 "$pack/$host"
+    go run ./scripts/strip-buildinfo.go "$pack/$host" >/dev/null
+    mihomo_src=""
+    if [ "$arch" = "amd64" ] && [ -n "${PROXYBOX_MIHOMO_AMD64:-}" ] && [ -f "${PROXYBOX_MIHOMO_AMD64}" ]; then
+      mihomo_src=$PROXYBOX_MIHOMO_AMD64
+    elif [ "$arch" = "arm64" ] && [ -n "${PROXYBOX_MIHOMO_ARM64:-}" ] && [ -f "${PROXYBOX_MIHOMO_ARM64}" ]; then
+      mihomo_src=$PROXYBOX_MIHOMO_ARM64
+    elif [ -f "$dist/mihomo-linux-$arch" ]; then
+      mihomo_src=$dist/mihomo-linux-$arch
+    elif [ -f "$root/dist/mihomo-linux-$arch" ]; then
+      mihomo_src=$root/dist/mihomo-linux-$arch
+    elif [ -n "${PROXYBOX_MIHOMO:-}" ] && [ -f "${PROXYBOX_MIHOMO}" ]; then
+      mihomo_src=$PROXYBOX_MIHOMO
+    elif [ -f "$root/dist/mihomo" ]; then
+      mihomo_src=$root/dist/mihomo
+    fi
+    if [ -n "$mihomo_src" ]; then
+      cp "$mihomo_src" "$pack/$core_name"
+      chmod 755 "$pack/$core_name"
+    fi
+    archive=$dist/$host-linux-$arch.tar.gz
+    rm -f "$archive"
+    tar -C "$stage" -czf "$archive" "$host-linux-$arch"
+    rm -rf "$stage"
+    hash_file "$archive"
+  done
+  exit 0
+fi
 if [ "$(uname -s)" != "Linux" ]; then
   echo "Linux native build needs a Linux host with WebKitGTK, GTK 3, and libdbus." >&2
   echo "On this host, build the browser fallback instead: CGO_ENABLED=0 go build -tags webonly ." >&2
@@ -65,7 +118,7 @@ build_arch() {
   stage=$(mktemp -d)
   pack=$stage/ProxyBox-linux-$arch
   mkdir -p "$pack"
-  CGO_ENABLED=1 GOOS=linux GOARCH="$arch" go build -ldflags "-s -w -X main.appVersion=${version}" -o "$pack/ProxyBox" .
+  CGO_ENABLED=1 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.appVersion=${version}" -o "$pack/ProxyBox" .
   chmod 755 "$pack/ProxyBox"
   mihomo_src=""
   if [ "$arch" = "amd64" ] && [ -n "${PROXYBOX_MIHOMO_AMD64:-}" ] && [ -f "${PROXYBOX_MIHOMO_AMD64}" ]; then

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/clashscript"
 	"proxy-box/internal/mihomo"
 )
@@ -27,13 +28,15 @@ func TestChainRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"dialer-proxy: 'PB-HOP-abc-1'", "DOMAIN-SUFFIX,example.org,PB-CHAIN-abc", "DOMAIN-SUFFIX,example.org,REJECT", "MATCH,REJECT", "empty-fallback: REJECT", "a\\.\\+\\[01\\]"} {
+	hop := brand.Current().HopPrefix + "abc-1"
+	chain := clashscript.ChainPrefix + "abc"
+	for _, want := range []string{"dialer-proxy: '" + hop + "'", "DOMAIN-SUFFIX,example.org," + chain, "DOMAIN-SUFFIX,example.org,REJECT", "MATCH,REJECT", "empty-fallback: REJECT", "a\\.\\+\\[01\\]"} {
 		if !strings.Contains(raw, want) {
 			t.Errorf("missing %s", want)
 		}
 	}
 	raw, err = Render(p, providers[:1])
-	if err != nil || !strings.Contains(raw, "name: 'PB-CHAIN-abc'\n    type: select\n    proxies:\n      - 'REJECT'") {
+	if err != nil || !strings.Contains(raw, "name: '"+chain+"'\n    type: select\n    proxies:\n      - 'REJECT'") {
 		t.Fatal("disabled provider must block its chain", err)
 	}
 	p.Chains[0].Hops = append(c.Hops, c.Hops[0])

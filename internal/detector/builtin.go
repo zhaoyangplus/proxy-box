@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/clashscript"
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/mihomo"
@@ -42,7 +43,7 @@ func IDESyncAllowed(client ProxyClientInfo, subs []configstore.Subscription) boo
 		}
 	}
 	switch strings.TrimSpace(client.ActiveNode) {
-	case "", "DIRECT", "PROXY", mihomo.AIGroupName, mihomo.AIAutoName, "⚡ AUTO":
+	case "", "DIRECT", "PROXY", mihomo.AIGroupName, mihomo.AIAutoName, brand.Current().BrowsingAutoName:
 		return false
 	default:
 		return true

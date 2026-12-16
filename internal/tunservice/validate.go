@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/core"
 )
 
@@ -23,10 +24,7 @@ var (
 
 // BinaryName is the only executable name the service will start.
 func BinaryName() string {
-	if runtime.GOOS == "windows" {
-		return "mihomo.exe"
-	}
-	return "mihomo"
+	return brand.Current().CoreBinaryName
 }
 
 // ValidateLaunch checks the mihomo path and core directory before exec.

@@ -5,6 +5,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"proxy-box/internal/brand"
 )
 
 func TestEarlyCLIFlagsSkipAPI(t *testing.T) {
@@ -18,7 +20,7 @@ func TestEarlyCLIFlagsSkipAPI(t *testing.T) {
 	if cleaned || tested {
 		t.Fatal("version returned after cleanup or self-test")
 	}
-	if strings.TrimSpace(buf.String()) != "Proxy Box "+version {
+	if strings.TrimSpace(buf.String()) != brand.Current().AppName+" "+version {
 		t.Fatalf("version output %q", buf.String())
 	}
 

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/clashscript"
 	"proxy-box/internal/mihomo"
 )
@@ -22,12 +23,14 @@ const (
 	ModeGlobal = "global"
 	ModeDirect = "direct"
 
-	ProxyGroupName   = "PROXY"
-	BrowsingAutoName = "⚡ AUTO"
-	DirectName       = "DIRECT"
+	ProxyGroupName = "PROXY"
+	DirectName     = "DIRECT"
 
 	healthURL = mihomo.TestURL
 )
+
+// BrowsingAutoName is the everyday auto-selector group name for the active profile.
+var BrowsingAutoName = brand.Current().BrowsingAutoName
 
 var providerIDRe = regexp.MustCompile(`^[a-z0-9_-]+$`)
 
@@ -125,7 +128,7 @@ func renderConfig(params ConfigParams, providers []ProviderSpec, providerKey str
 	fmt.Fprintf(&b, "external-controller: %s\n", yamlSingle(fmt.Sprintf("127.0.0.1:%d", params.ControllerPort)))
 	fmt.Fprintf(&b, "secret: %s\n", yamlSingle(params.Secret))
 	writeDNSAndTUN(&b, params)
-	storeSelected := true
+	storeSelected := brand.Current().StoreSelected
 	if params.StoreSelected != nil {
 		storeSelected = *params.StoreSelected
 	}
@@ -232,7 +235,7 @@ func normalizeParams(p ConfigParams) (ConfigParams, error) {
 	dnsMode := strings.ToLower(strings.TrimSpace(p.DNSMode))
 	switch dnsMode {
 	case "":
-		p.DNSMode = "fake-ip"
+		p.DNSMode = brand.Current().DNSMode
 	case "fake-ip", "redir-host":
 		p.DNSMode = dnsMode
 	default:
@@ -261,6 +264,13 @@ func writeDNSAndTUN(b *strings.Builder, p ConfigParams) {
 	b.WriteString("tun:\n")
 	b.WriteString("  enable: true\n")
 	fmt.Fprintf(b, "  stack: %s\n", p.TunStack)
+	if name := brand.Current().TunInterfaceName; name != "" {
+		if runtime.GOOS == "linux" {
+			fmt.Fprintf(b, "  device: %s\n", yamlSingle(name))
+		} else {
+			fmt.Fprintf(b, "  interface-name: %s\n", yamlSingle(name))
+		}
+	}
 	b.WriteString("  auto-route: true\n")
 	b.WriteString("  auto-detect-interface: true\n")
 	b.WriteString("  dns-hijack:\n    - any:53\n    - tcp://any:53\n")

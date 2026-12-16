@@ -18,12 +18,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"proxy-box/internal/brand"
 )
 
 const (
 	DefaultOwner     = "zhaoyangplus"
-	DefaultRepo      = "proxy-box"
-	DefaultAssetName = "ProxyBox.exe"
+	DefaultRepo      = brand.ProductSlug
+	DefaultAssetName = brand.ProductID + ".exe"
 	defaultAPIBase   = "https://api.github.com"
 
 	errNoAsset  = "未找到可下载的更新附件，请前往 GitHub Releases 手动下载"
@@ -183,6 +185,19 @@ func CleanupOldBinary() {
 // CheckLatest queries GitHub Releases API for the latest published release.
 // If proxyURL is provided, it tries through that proxy first and falls back to direct/env proxy on transport failure.
 func (u *Updater) CheckLatest(ctx context.Context, proxyURL string) (*CheckResult, error) {
+	if brand.Current().DisableUpdate {
+		res := &CheckResult{
+			CurrentVersion: u.CurrentVersion,
+			LatestVersion:  u.CurrentVersion,
+			HasUpdate:      false,
+			CheckedAt:      time.Now().Format("15:04:05"),
+		}
+		u.mu.Lock()
+		cp := *res
+		u.lastCheck = &cp
+		u.mu.Unlock()
+		return res, nil
+	}
 	apiBase := strings.TrimRight(u.APIBaseURL, "/")
 	if apiBase == "" {
 		apiBase = defaultAPIBase
@@ -503,7 +518,11 @@ func (u *Updater) doGetWithFallback(ctx context.Context, rawURL, proxyURL string
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("User-Agent", fmt.Sprintf("ProxyBox/%s", u.CurrentVersion))
+		ua := brand.ProductID + "/" + u.CurrentVersion
+		if brand.Stealth() {
+			ua = brand.Current().UserAgent
+		}
+		req.Header.Set("User-Agent", ua)
 		if isAPI {
 			req.Header.Set("Accept", "application/vnd.github+json")
 			req.Header.Set("X-GitHub-Api-Version", "2022-11-28")

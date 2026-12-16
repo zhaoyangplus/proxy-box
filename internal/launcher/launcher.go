@@ -5,9 +5,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"proxy-box/internal/brand"
 )
 
 const noProxyList = "localhost,127.0.0.1,::1,.local"
+
+func shortcutPrefix() string {
+	if brand.Stealth() {
+		return brand.Current().HostBinaryName + "-"
+	}
+	return "ProxyBox-"
+}
 
 func prepareLaunch(targetID, exePath, proxyURL string) (string, error) {
 	if exePath == "" {
@@ -90,7 +99,7 @@ func DesktopEntryText(name, exe, targetID, workDir, icon string) string {
 	b.WriteString("Type=Application\n")
 	b.WriteString("Version=1.0\n")
 	b.WriteString("Name=" + name + "\n")
-	b.WriteString("Comment=通过 Proxy Box 自动读取本地代理端口免 TUN 启动\n")
+	b.WriteString("Comment=通过 " + brand.Current().AppName + " 自动读取本地代理端口免 TUN 启动\n")
 	b.WriteString("Exec=" + execLine + "\n")
 	if workDir != "" {
 		b.WriteString("Path=" + workDir + "\n")

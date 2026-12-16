@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>登录 · Proxy Box</title>
+<title>登录 · {{.AppName}}</title>
 <link rel="icon" href="/mark.png">
 <style>
 :root { color-scheme:light dark; --base:#f5f5f7; --ink:#1d1d1f; --sub:#62626c; --card:rgba(255,255,255,.8); --field:#f2f2f7; --line:#ffffffb3; --blue:#0071e3; --error:#c32b25; }
@@ -34,13 +34,13 @@ button:active { transform:scale(.98); }
 <body>
 <main>
   <img src="/mark.png" width="66" height="66" alt="">
-  <h1>Proxy Box</h1>
+  <h1>{{.AppName}}</h1>
   <p>登录服务器管理台</p>
   <form method="post" action="/login">
     <input type="hidden" name="username" value="admin" autocomplete="username">
     <label for="password">管理密码</label>
     <input id="password" type="password" name="password" autocomplete="current-password" placeholder="输入服务器管理密码" required>
-    {{if .}}<div role="alert">{{.}}</div>{{end}}
+    {{if .Error}}<div role="alert">{{.Error}}</div>{{end}}
     <button type="submit">登录</button>
   </form>
 </main>

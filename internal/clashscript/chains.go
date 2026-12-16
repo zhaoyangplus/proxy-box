@@ -6,9 +6,12 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"proxy-box/internal/brand"
 )
 
-const ChainPrefix = "PB-CHAIN-"
+// ChainPrefix is the generated proxy-group prefix for the active build profile.
+var ChainPrefix = brand.Current().ChainPrefix
 
 var chainKey = regexp.MustCompile("^[a-z0-9_-]{1,64}$")
 

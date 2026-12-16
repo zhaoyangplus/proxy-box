@@ -1,6 +1,10 @@
 package core
 
-import "runtime"
+import (
+	"runtime"
+
+	"proxy-box/internal/brand"
+)
 
 const releaseBase = "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/"
 
@@ -30,6 +34,11 @@ type coreAsset struct {
 	Arch         string
 }
 
+// coreBinaryNameFor returns the kernel executable name for a target OS in the active build profile.
+func coreBinaryNameFor(goos string) string {
+	return brand.CurrentFor(goos).CoreBinaryName
+}
+
 // Sizes and digests are the GitHub release asset metadata for MetaCubeX/mihomo v1.19.34 on 2026-11-30.
 var coreAssets = map[string]coreAsset{
 	"windows/amd64": {
@@ -38,7 +47,7 @@ var coreAssets = map[string]coreAsset{
 		BinarySHA256: "5a0231811a80b27477ebdee15684b41946d01afbd2114534e9a4b256125ca147",
 		Size:         22417383,
 		Archive:      archiveZip,
-		FileName:     "mihomo.exe",
+		FileName:     coreBinaryNameFor("windows"),
 		Format:       formatPE,
 		Arch:         "amd64",
 	},
@@ -48,7 +57,7 @@ var coreAssets = map[string]coreAsset{
 		BinarySHA256: "aaec9e412c6dc5103bec026c697c9447e6001a55e0151e2cce0419837d357ce5",
 		Size:         20065674,
 		Archive:      archiveZip,
-		FileName:     "mihomo.exe",
+		FileName:     coreBinaryNameFor("windows"),
 		Format:       formatPE,
 		Arch:         "arm64",
 	},
@@ -58,7 +67,7 @@ var coreAssets = map[string]coreAsset{
 		BinarySHA256: "3be524b2d34da2caaaac35dec0de3aa8c793add9994a4140dbac048543f7202d",
 		Size:         22213898,
 		Archive:      archiveGz,
-		FileName:     "mihomo",
+		FileName:     coreBinaryNameFor("darwin"),
 		Format:       formatMachO,
 		Arch:         "amd64",
 	},
@@ -68,7 +77,7 @@ var coreAssets = map[string]coreAsset{
 		BinarySHA256: "a55a9073f9b7b1fa596a82c034d2dae3407ec34732102b6e42c5513ce3033f34",
 		Size:         20649699,
 		Archive:      archiveGz,
-		FileName:     "mihomo",
+		FileName:     coreBinaryNameFor("darwin"),
 		Format:       formatMachO,
 		Arch:         "arm64",
 	},
@@ -78,7 +87,7 @@ var coreAssets = map[string]coreAsset{
 		BinarySHA256: "5b6644c487e5dffae86b0e0e9bb5cec445579a3a9d03977c09576fee2aeefc01",
 		Size:         22766457,
 		Archive:      archiveGz,
-		FileName:     "mihomo",
+		FileName:     coreBinaryNameFor("linux"),
 		Format:       formatELF,
 		Arch:         "amd64",
 	},
@@ -88,7 +97,7 @@ var coreAssets = map[string]coreAsset{
 		BinarySHA256: "022da41e03ce70641a2f50c485b4f69ade8f1c7aeeece2cf1ec45c614a029441",
 		Size:         20684679,
 		Archive:      archiveGz,
-		FileName:     "mihomo",
+		FileName:     coreBinaryNameFor("linux"),
 		Format:       formatELF,
 		Arch:         "arm64",
 	},
@@ -126,7 +135,7 @@ func LookupAsset(goos, goarch string) (AssetSpec, bool) {
 		BinarySHA256: a.BinarySHA256,
 		Size:         a.Size,
 		Archive:      archive,
-		FileName:     a.FileName,
+		FileName:     coreBinaryNameFor("linux"),
 	}, true
 }
 

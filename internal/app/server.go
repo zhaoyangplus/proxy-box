@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/detector"
 	"proxy-box/internal/singleinstance"
@@ -194,7 +195,7 @@ func runServer(o serverOptions, appVersion string) error {
 			done <- srv.Serve(ln)
 		}
 	}()
-	fmt.Fprintf(os.Stderr, "Proxy Box %s · %s (listening on %s)\n", appVersion, origin, ln.Addr())
+	fmt.Fprintf(os.Stderr, "%s %s · %s (listening on %s)\n", brand.Current().AppName, appVersion, origin, ln.Addr())
 	select {
 	case <-ctx.Done():
 	case err = <-done:

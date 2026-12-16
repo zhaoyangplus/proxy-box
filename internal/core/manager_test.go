@@ -20,7 +20,7 @@ func TestJobCloseKillsHiddenChild(t *testing.T) {
 		t.Fatal("ComSpec is empty")
 	}
 	dir := t.TempDir()
-	logPath := filepath.Join(dir, LogFileName)
+	logPath := filepath.Join(dir, testLogFileName())
 	child, err := startChild(comspec, dir, logPath, []string{"/d", "/c", "ping", "-n", "40", "127.0.0.1"})
 	if err != nil {
 		t.Fatal(err)

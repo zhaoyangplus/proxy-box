@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/clashscript"
 	"proxy-box/internal/platform"
 )
@@ -684,22 +687,87 @@ func newCoreSettings() (CoreSettings, error) {
 	return cfg, err
 }
 
+const (
+	randomPortMin = 35000
+	randomPortMax = 58000
+)
+
+// freeRandomPort picks a random loopback port in [randomPortMin, randomPortMax)
+// that is neither in taken nor currently bindable.
+func freeRandomPort(taken map[int]bool) (int, error) {
+	span := int64(randomPortMax - randomPortMin)
+	for attempt := 0; attempt < 128; attempt++ {
+		n, err := rand.Int(rand.Reader, big.NewInt(span))
+		if err != nil {
+			return 0, err
+		}
+		port := randomPortMin + int(n.Int64())
+		if taken[port] {
+			continue
+		}
+		ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+		if err != nil {
+			continue
+		}
+		_ = ln.Close()
+		return port, nil
+	}
+	return 0, errors.New("无法分配随机端口")
+}
+
 func fillCoreDefaults(cfg *CoreSettings) (bool, error) {
 	filled := false
+	random := brand.Current().RandomPorts
+	taken := map[int]bool{}
+	for _, p := range []int{cfg.MixedPort, cfg.ControllerPort, cfg.AIDedicatedPort, cfg.SpeedTestPort} {
+		if p != 0 {
+			taken[p] = true
+		}
+	}
+	pick := func(current, fallback int) (int, error) {
+		if current != 0 {
+			return current, nil
+		}
+		if !random {
+			return fallback, nil
+		}
+		port, err := freeRandomPort(taken)
+		if err != nil {
+			return 0, err
+		}
+		taken[port] = true
+		return port, nil
+	}
+	port, err := pick(cfg.MixedPort, defaultMixedPort)
+	if err != nil {
+		return false, err
+	}
 	if cfg.MixedPort == 0 {
-		cfg.MixedPort = defaultMixedPort
+		cfg.MixedPort = port
 		filled = true
+	}
+	port, err = pick(cfg.ControllerPort, defaultControllerPort)
+	if err != nil {
+		return false, err
 	}
 	if cfg.ControllerPort == 0 {
-		cfg.ControllerPort = defaultControllerPort
+		cfg.ControllerPort = port
 		filled = true
+	}
+	port, err = pick(cfg.AIDedicatedPort, defaultAIPort)
+	if err != nil {
+		return false, err
 	}
 	if cfg.AIDedicatedPort == 0 {
-		cfg.AIDedicatedPort = defaultAIPort
+		cfg.AIDedicatedPort = port
 		filled = true
 	}
+	port, err = pick(cfg.SpeedTestPort, defaultSpeedTestPort)
+	if err != nil {
+		return false, err
+	}
 	if cfg.SpeedTestPort == 0 {
-		cfg.SpeedTestPort = defaultSpeedTestPort
+		cfg.SpeedTestPort = port
 		filled = true
 	}
 	if cfg.Mode == "" {

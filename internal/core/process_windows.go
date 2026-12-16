@@ -56,27 +56,26 @@ func startChild(binary, workDir, logPath string, args []string) (*running, error
 	}
 	job, err := newJob()
 	if err != nil {
-		_ = logf.Close()
+		closeLog(logf)
 		return nil, err
 	}
 	cmd := exec.Command(binary, args...)
 	cmd.Dir = workDir
-	cmd.Stdout = logf
-	cmd.Stderr = logf
+	attachLog(cmd, logf)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: windows.CREATE_NO_WINDOW,
 	}
 	if err := cmd.Start(); err != nil {
 		_ = windows.CloseHandle(job)
-		_ = logf.Close()
+		closeLog(logf)
 		return nil, err
 	}
 	if err := assignPID(job, cmd.Process.Pid); err != nil {
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
 		_ = windows.CloseHandle(job)
-		_ = logf.Close()
+		closeLog(logf)
 		return nil, err
 	}
 	return beginRun(cmd, workDir, logPath, logf, uintptr(job)), nil

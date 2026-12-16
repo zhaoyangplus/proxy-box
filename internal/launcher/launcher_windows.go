@@ -13,6 +13,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"proxy-box/internal/brand"
 )
 
 const createNoWindow = 0x08000000
@@ -132,7 +134,7 @@ func CreateProxyDesktopShortcut(targetID, shortcutTitle, targetExePath string) (
 			`$sc.Arguments = '--launch %s'; `+
 			`$sc.WorkingDirectory = '%s'; `+
 			`$sc.IconLocation = '%s'; `+
-			`$sc.Description = '通过 Proxy Box 自动读取本地代理端口免 TUN 启动'; `+
+			`$sc.Description = '通过 `+escapePS(brand.Current().AppName)+` 自动读取本地代理端口免 TUN 启动'; `+
 			`$sc.Save()`,
 		escapePS(lnkPath),
 		escapePS(selfExe),

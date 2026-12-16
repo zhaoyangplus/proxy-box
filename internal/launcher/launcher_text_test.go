@@ -3,6 +3,8 @@ package launcher
 import (
 	"strings"
 	"testing"
+
+	"proxy-box/internal/brand"
 )
 
 func TestValidateHTTPURL(t *testing.T) {
@@ -29,7 +31,7 @@ func TestDesktopEntryText(t *testing.T) {
 		"Type=Application\n" +
 		"Version=1.0\n" +
 		"Name=Cursor (免TUN代理)\n" +
-		"Comment=通过 Proxy Box 自动读取本地代理端口免 TUN 启动\n" +
+		"Comment=通过 " + brand.Current().AppName + " 自动读取本地代理端口免 TUN 启动\n" +
 		"Exec=\"/opt/Proxy Box/ProxyBox\" \"--launch\" \"cursor\"\n" +
 		"Path=/opt/Proxy Box\n" +
 		"Icon=/opt/cursor.png\n" +

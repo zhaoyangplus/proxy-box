@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/clashscript"
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
@@ -609,7 +610,7 @@ func assertSpeedPuts(t *testing.T, hits []string) {
 			continue
 		}
 		puts++
-		if strings.Contains(hit, "/proxies/PROXY") || strings.Contains(hit, "AI-IDE") || !strings.Contains(hit, "SPEEDTEST") {
+		if strings.Contains(hit, "/proxies/PROXY") || strings.Contains(hit, brand.Current().AIGroupName) || !strings.Contains(hit, brand.Current().SpeedTestGroupName) {
 			t.Fatalf("selected %s in %v", hit, hits)
 		}
 	}

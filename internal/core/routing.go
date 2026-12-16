@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/clashscript"
 	"proxy-box/internal/mihomo"
 )
@@ -15,7 +16,7 @@ type nodePin struct{ node, provider string }
 
 func (p nodePin) group() string {
 	sum := sha256.Sum256([]byte(p.provider + "\x00" + p.node))
-	return fmt.Sprintf("PB-PIN-%x", sum[:10])
+	return fmt.Sprintf("%s%x", brand.Current().PinPrefix, sum[:10])
 }
 
 func policyTarget(policy, node, provider, chainID string, chains []clashscript.Chain) string {

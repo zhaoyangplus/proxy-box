@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"time"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/configurator"
 	"proxy-box/internal/desktop"
@@ -19,7 +20,12 @@ import (
 	"proxy-box/internal/updater"
 )
 
-const appWindowTitle = "Proxy Box - 本地代理工作台"
+var appWindowTitle = func() string {
+	if brand.Stealth() {
+		return brand.Current().AppName
+	}
+	return brand.ProductName + " - 本地代理工作台"
+}()
 
 func runDesktop(version string, webMode, restarted bool) {
 	native := !webMode && desktop.Native()
@@ -35,7 +41,7 @@ func runDesktop(version string, webMode, restarted bool) {
 		return
 	}
 	if err != nil {
-		showMessageBox("Proxy Box 启动失败", err.Error(), 0x10)
+		showMessageBox(brand.Current().AppName+" 启动失败", err.Error(), 0x10)
 		return
 	}
 	defer lock.Release()
@@ -48,7 +54,7 @@ func runDesktop(version string, webMode, restarted bool) {
 	hub := newSSEHub()
 	rt, err := newAppRuntime(hub)
 	if err != nil {
-		showMessageBox("Proxy Box 启动失败", err.Error(), 0x10)
+		showMessageBox(brand.Current().AppName+" 启动失败", err.Error(), 0x10)
 		return
 	}
 	sched := startSubScheduler(rt)
@@ -69,20 +75,20 @@ func runDesktop(version string, webMode, restarted bool) {
 			requestUITerminate(nil, lock.Release, os.Exit, 3*time.Second)
 		})
 		if err != nil {
-			showMessageBox("Proxy Box 启动失败", "无法启动本地控制服务: "+err.Error(), 0x10)
+			showMessageBox(brand.Current().AppName+" 启动失败", "无法启动本地控制服务: "+err.Error(), 0x10)
 			return
 		}
 		go rt.bootCore()
 		go startLiveWatcher(watchCtx, hub, nil, rt)
 		if err := desktop.OpenBrowser(srvURL, stopRuntime); err != nil {
-			showMessageBox("Proxy Box 启动失败", err.Error(), 0x10)
+			showMessageBox(brand.Current().AppName+" 启动失败", err.Error(), 0x10)
 		}
 		return
 	}
 
 	dataDir, err := platform.WebViewDataDir()
 	if err != nil {
-		showMessageBox("Proxy Box 启动失败", err.Error(), 0x10)
+		showMessageBox(brand.Current().AppName+" 启动失败", err.Error(), 0x10)
 		return
 	}
 	hide := func() bool {
@@ -101,7 +107,7 @@ func runDesktop(version string, webMode, restarted bool) {
 			showMessageBox("缺少 WebView2 运行时", "未检测到 Microsoft Edge WebView2 Runtime，请安装后再运行。", 0x10)
 			return
 		}
-		showMessageBox("Proxy Box 启动失败", err.Error(), 0x10)
+		showMessageBox(brand.Current().AppName+" 启动失败", err.Error(), 0x10)
 		return
 	}
 	defer closeDesktop(app)
@@ -171,7 +177,7 @@ func runDesktop(version string, webMode, restarted bool) {
 		requestUITerminate(app, lock.Release, os.Exit, 3*time.Second)
 	})
 	if err != nil {
-		showMessageBox("Proxy Box 启动失败", "无法启动本地控制服务: "+err.Error(), 0x10)
+		showMessageBox(brand.Current().AppName+" 启动失败", "无法启动本地控制服务: "+err.Error(), 0x10)
 		return
 	}
 	go rt.bootCore()

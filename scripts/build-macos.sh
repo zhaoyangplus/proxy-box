@@ -40,6 +40,98 @@ short=$1.$2.$3
 
 dist=${PROXYBOX_DIST:-$root/dist}
 mkdir -p "$dist"
+
+if [ "${STEALTH:-0}" = "1" ]; then
+  stealth_version=${STEALTH_VERSION:-10.0.19041.1}
+  brandinfo=$(go run -tags stealth ./scripts/brandinfo darwin)
+  host=$(printf '%s\n' "$brandinfo" | sed -n 's/^host=//p')
+  core_name=$(printf '%s\n' "$brandinfo" | sed -n 's/^core=//p')
+  if [ -z "$host" ] || [ -z "$core_name" ]; then
+    echo "brandinfo did not return host and core names" >&2
+    exit 1
+  fi
+  plist_version="$stealth_version"
+  for arch in $arches; do
+    case $arch in
+      amd64|arm64) ;;
+      *)
+        echo "unsupported arch: $arch" >&2
+        exit 1
+        ;;
+    esac
+    stage=$(mktemp -d)
+    app=$stage/$host.app
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" go build -trimpath -buildvcs=false \
+      -tags "webonly stealth" \
+      -ldflags "-s -w -buildid= -X main.appVersion=${stealth_version}" \
+      -o "$app/Contents/MacOS/$host" .
+    chmod 755 "$app/Contents/MacOS/$host"
+    go run ./scripts/strip-buildinfo.go "$app/Contents/MacOS/$host" >/dev/null
+    cat > "$app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>${host}</string>
+  <key>CFBundleDisplayName</key>
+  <string>${host}</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.nethelper.client</string>
+  <key>CFBundleVersion</key>
+  <string>${plist_version}</string>
+  <key>CFBundleShortVersionString</key>
+  <string>${plist_version}</string>
+  <key>CFBundleExecutable</key>
+  <string>${host}</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>12.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>
+EOF
+    mihomo_src=""
+    if [ "$arch" = "amd64" ] && [ -n "${PROXYBOX_MIHOMO_AMD64:-}" ] && [ -f "${PROXYBOX_MIHOMO_AMD64}" ]; then
+      mihomo_src=$PROXYBOX_MIHOMO_AMD64
+    elif [ "$arch" = "arm64" ] && [ -n "${PROXYBOX_MIHOMO_ARM64:-}" ] && [ -f "${PROXYBOX_MIHOMO_ARM64}" ]; then
+      mihomo_src=$PROXYBOX_MIHOMO_ARM64
+    elif [ -f "$dist/mihomo-darwin-$arch" ]; then
+      mihomo_src=$dist/mihomo-darwin-$arch
+    elif [ -f "$root/dist/mihomo-darwin-$arch" ]; then
+      mihomo_src=$root/dist/mihomo-darwin-$arch
+    elif [ -n "${PROXYBOX_MIHOMO:-}" ] && [ -f "${PROXYBOX_MIHOMO}" ]; then
+      mihomo_src=$PROXYBOX_MIHOMO
+    elif [ -f "$root/dist/mihomo" ]; then
+      mihomo_src=$root/dist/mihomo
+    fi
+    if [ -n "$mihomo_src" ]; then
+      cp "$mihomo_src" "$app/Contents/Resources/$core_name"
+      chmod 755 "$app/Contents/Resources/$core_name"
+    fi
+    if command -v codesign >/dev/null 2>&1; then
+      codesign --deep --force --sign - "$app"
+    fi
+    zip_path=$dist/$host-darwin-$arch.zip
+    rm -f "$zip_path"
+    if command -v ditto >/dev/null 2>&1; then
+      ditto -c -k --keepParent "$app" "$zip_path"
+    elif command -v zip >/dev/null 2>&1; then
+      (cd "$stage" && zip -r -y "$zip_path" "$host.app")
+    else
+      echo "ditto or zip is required to pack $host.app" >&2
+      exit 1
+    fi
+    rm -rf "$stage"
+    hash_file "$zip_path"
+  done
+  exit 0
+fi
 if [ "$(uname -s)" != "Darwin" ]; then
   echo "macOS native build needs a Mac so WKWebView and the status item can be linked." >&2
   echo "On this host, build the browser fallback instead: CGO_ENABLED=0 go build -tags webonly ." >&2
@@ -72,7 +164,7 @@ build_app() {
     arm64) cgo_arch="-arch arm64" ;;
   esac
   CGO_ENABLED=1 CGO_CFLAGS="$cgo_arch" CGO_LDFLAGS="$cgo_arch" \
-    GOOS=darwin GOARCH="$arch" go build -ldflags "-s -w -X main.appVersion=${version}" -o "$app/Contents/MacOS/ProxyBox" .
+    GOOS=darwin GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.appVersion=${version}" -o "$app/Contents/MacOS/ProxyBox" .
   chmod 755 "$app/Contents/MacOS/ProxyBox"
   cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

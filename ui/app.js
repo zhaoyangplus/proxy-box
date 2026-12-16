@@ -52,6 +52,7 @@
   var state = {
     core: null,
     snapshot: null,
+    appName: "",
     version: "",
     releasesUrl: "",
     update: null,
@@ -812,6 +813,12 @@
   function loadVersion() {
     return api("GET", "/api/version").then(function (data) {
       if (data && data.version) state.version = data.version;
+      if (data && data.appName) {
+        state.appName = data.appName;
+        document.title = data.appName;
+        var name = $("appName");
+        if (name) name.textContent = data.appName;
+      }
       if (data && data.releasesUrl) state.releasesUrl = data.releasesUrl;
       if (data && data.platform && typeof data.platform === "object") state.platform = data.platform;
       paintVersion();

@@ -3,11 +3,13 @@ package platform
 import (
 	"runtime"
 	"testing"
+
+	"proxy-box/internal/brand"
 )
 
 func TestConfigBaseDirHonorsProxyBoxHome(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("PROXYBOX_HOME", dir)
+	t.Setenv(brand.Current().HomeEnvVar, dir)
 	got, err := ConfigBaseDir()
 	if err != nil {
 		t.Fatal(err)

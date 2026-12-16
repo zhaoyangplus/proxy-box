@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/updater"
 )
 
@@ -17,6 +18,9 @@ type updateRoundTrip func(*http.Request) (*http.Response, error)
 func (f updateRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestUpdateApplyIgnoresRequestURL(t *testing.T) {
+	if brand.Current().DisableUpdate {
+		t.Skip("updates are disabled by the active build profile")
+	}
 	useTempConfig(t)
 	const digest = "sha256:abababababababababababababababababababababababababababababababab"
 	var mu sync.Mutex

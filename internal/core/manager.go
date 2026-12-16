@@ -177,7 +177,10 @@ func (m *Manager) Start(ctx context.Context, binaryPath string, params ConfigPar
 	if err = writeFileAtomic(configPath, []byte(initial)); err != nil {
 		return Status{}, err
 	}
-	logPath := filepath.Join(m.dir, LogFileName)
+	logPath := ""
+	if LogFileName != "" {
+		logPath = filepath.Join(m.dir, LogFileName)
+	}
 	var child *running
 	var helper TunController
 	if params.TunEnabled && !tunCapsReady(binaryPath) {
@@ -607,6 +610,9 @@ func controllerDo(ctx context.Context, method, endpoint, secret string, payload 
 }
 
 func logTail(path string) string {
+	if path == "" {
+		return ""
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return ""

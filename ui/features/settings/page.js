@@ -510,7 +510,7 @@
           h("div", { class: "list" }, h("div", { class: "row has-ic" },
             icon("shield", "var(--blue)"),
             h("div", { class: "row-main" },
-              h("div", { class: "row-title", text: "Proxy Box " + version }),
+              h("div", { class: "row-title", text: ((PB.state && PB.state.appName) || "Proxy Box") + " " + version }),
               h("div", { class: "row-sub", text: window.location.host })
             ),
             h("button", { class: "btn sm", text: "退出登录", on: { click: PB.logout } })
@@ -519,7 +519,7 @@
           h("div", { class: "list" }, h("div", { class: "row has-ic" },
             icon("download", "var(--green)"),
             h("div", { class: "row-main" },
-              h("div", { class: "row-title", text: "Proxy Box " + version }),
+              h("div", { class: "row-title", text: ((PB.state && PB.state.appName) || "Proxy Box") + " " + version }),
               h("div", { class: "row-sub", text: aboutSub })
             ),
             h("div", { class: "row-actions" },
