@@ -100,6 +100,17 @@ function mount(config, platform) {
   return { PB: PB, root: root };
 }
 
+test("settings offer update controls only when the build supports them", function () {
+  const enabled = mount({}, { capabilities: { selfUpdate: true } });
+  assert.match(enabled.root.textContent, /检查更新/);
+  assert.match(enabled.root.textContent, /打开发布页/);
+  const disabled = mount({}, { capabilities: { selfUpdate: false } });
+  assert.match(disabled.root.textContent, /不支持应用内更新/);
+  assert.doesNotMatch(disabled.root.textContent, /检查更新|打开发布页|已是最新版本/);
+  assert.doesNotMatch(mount({}).root.textContent, /检查更新|打开发布页|已是最新版本/);
+  assert.match(mount({}, null).root.textContent, /无法读取版本信息重试/);
+});
+
 test("a clean settings page shows no unsaved bar", function () {
   const configs = [
     {},
@@ -127,6 +138,28 @@ test("a clean settings page shows no unsaved bar", function () {
     const delay = field(page.root, "延迟测试地址");
     assert.equal(delay.value, String(config.delayTestURL || "").trim());
   });
+});
+
+test("background network toggles save only the edited permission", function () {
+  const page = mount({ backgroundNetwork: { subscriptionRefresh: true, geoDownload: false, healthChecks: false } });
+  const findSwitch = function (label) { return walk(page.root, []).find(node => node.attrs["aria-label"] === label); };
+  assert.equal(findSwitch("计划刷新订阅").attrs["aria-checked"], "true");
+  assert.equal(findSwitch("后台健康探测").attrs["aria-checked"], "false");
+  const posted = [];
+  page.PB.api = function (method, endpoint, body) { posted.push({ method, endpoint, body }); return Promise.resolve({}); };
+  findSwitch("后台健康探测").click();
+  const button = walk(saveBar(page.root), []).find(node => node.tag === "BUTTON" && node.text === "保存");
+  button.click();
+  assert.deepEqual(posted, [{ method: "POST", endpoint: "/api/save-config", body: { backgroundNetwork: { healthChecks: true } } }]);
+});
+
+test("embedded version does not offer manual replacement", function () {
+  const page = mount({});
+  page.PB.state.embeddedCore = true;
+  page.PB.state.privacyMode = true;
+  page.PB.tab.enter(page.root);
+  assert.match(page.root.textContent, /已内置官方内核/);
+  assert.doesNotMatch(page.root.textContent, /导入内核/);
 });
 
 test("the glass slider applies immediately and leaves the draft clean", function () {

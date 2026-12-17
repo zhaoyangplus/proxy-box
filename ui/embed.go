@@ -3,7 +3,9 @@ package ui
 
 import "embed"
 
-// Files contains only resources served to the browser.
+// Files contains the brand-independent resources served to the browser.
+// The active application mark lives in Mark so stealth builds do not embed
+// (or serve) the official artwork.
 //
-//go:embed index.html app.js appearance.js styles.css mark.png flags shared features
+//go:embed index.html app.js appearance.js styles.css flags shared features
 var Files embed.FS

@@ -39,6 +39,12 @@
     POLICY_FIELDS.forEach(function (field) { POLICY_KEYS.push(channel.key + "." + field.key); });
   });
   POLICY_KEYS.forEach(function (key) { if (!KEYS.includes(key)) KEYS.push(key); });
+  var NETWORK_FIELDS = [
+    { key: "subscriptionRefresh", label: "计划刷新订阅", hint: "允许按照订阅的计划时间主动访问订阅地址。手动刷新不受此开关影响。" },
+    { key: "geoDownload", label: "后台补齐 Geo 数据", hint: "已开启 Geo 路由时，允许启动或重载时下载缺少的地理数据。" },
+    { key: "healthChecks", label: "后台健康探测", hint: "允许应用自动测速探测、优选及诊断；手动检测仍可单独发起。" }
+  ];
+  NETWORK_FIELDS.forEach(function (item) { KEYS.push("backgroundNetwork." + item.key); });
 
   var URL_ERROR = "请输入 http 或 https 地址";
   var MB_ERROR = "请选择 5、10、25 MB 或无上限";
@@ -86,6 +92,11 @@
         var value = read(field.key);
         draft[channel.key + "." + field.key] = value == null ? field.initial : text(value) === "" ? "" : Number(value);
       });
+    });
+    var network = config.backgroundNetwork || {};
+    NETWORK_FIELDS.forEach(function (item) {
+      var key = "backgroundNetwork." + item.key;
+      draft[key] = (Object.prototype.hasOwnProperty.call(config, key) ? config[key] : network[item.key]) === true;
     });
     return draft;
   }
@@ -223,6 +234,7 @@
     CHANNELS: CHANNELS,
     POLICY_FIELDS: POLICY_FIELDS,
     POLICY_KEYS: POLICY_KEYS,
+    NETWORK_FIELDS: NETWORK_FIELDS,
     URL_ERROR: URL_ERROR,
     MB_ERROR: MB_ERROR,
     draftFrom: draftFrom,

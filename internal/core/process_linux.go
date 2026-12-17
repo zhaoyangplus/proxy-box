@@ -7,9 +7,6 @@ import (
 	"os/exec"
 	"syscall"
 	"time"
-
-	"proxy-box/internal/brand"
-	"proxy-box/internal/masq"
 )
 
 func commandHidden(ctx context.Context, name string, args ...string) *exec.Cmd {
@@ -32,9 +29,7 @@ func startChild(binary, workDir, logPath string, args []string) (*running, error
 		closeLog(logf)
 		return nil, err
 	}
-	r := beginRun(cmd, workDir, logPath, logf, 0)
-	masq.KeepChildComm(cmd.Process.Pid, brand.Current().CoreCommName, r.done)
-	return r, nil
+	return beginRun(cmd, workDir, logPath, logf, 0), nil
 }
 
 func cleanupRun(r *running) {

@@ -16,9 +16,13 @@ func (a *appRuntime) handleDiagnostics(rw http.ResponseWriter, r *http.Request) 
 		writeUserErr(rw, errors.New("内核未运行，无法诊断"))
 		return
 	}
-	channel, err := diagChannel(r)
+	channel, explicit, err := diagRequest(r)
 	if err != nil {
 		writeUserErr(rw, err)
+		return
+	}
+	if !explicit && !backgroundNetworkPermissions().HealthChecks {
+		web.WriteJSON(rw, http.StatusForbidden, map[string]string{"error": "后台联网诊断已关闭，请手动开始诊断"})
 		return
 	}
 	port := a.core.Status().Ports.AIDedicated
@@ -39,27 +43,32 @@ func (a *appRuntime) handleDiagnostics(rw http.ResponseWriter, r *http.Request) 
 	web.WriteJSON(rw, http.StatusOK, rep)
 }
 
-func diagChannel(r *http.Request) (string, error) {
+func diagRequest(r *http.Request) (string, bool, error) {
 	ch := ""
-	if r != nil && r.URL != nil {
+	if r.URL != nil {
 		ch = strings.TrimSpace(r.URL.Query().Get("channel"))
 	}
-	if ch == "" && r != nil && r.Body != nil && (r.Method == http.MethodPost || r.Method == http.MethodPut) {
+	explicit := false
+	if r.Body != nil && (r.Method == http.MethodPost || r.Method == http.MethodPut) {
 		var body struct {
-			Channel string `json:"channel"`
+			Channel       string `json:"channel"`
+			UserInitiated bool   `json:"userInitiated"`
 		}
-		err := json.NewDecoder(r.Body).Decode(&body)
+		err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body)
 		if err != nil && !errors.Is(err, io.EOF) {
-			return "", errors.New("请求格式不正确")
+			return "", false, errors.New("请求格式不正确")
 		}
-		ch = body.Channel
+		if ch == "" {
+			ch = body.Channel
+		}
+		explicit = r.Method == http.MethodPost && body.UserInitiated
 	}
 	switch strings.ToLower(strings.TrimSpace(ch)) {
 	case "", "ai":
-		return "ai", nil
+		return "ai", explicit, nil
 	case "daily":
-		return "daily", nil
+		return "daily", explicit, nil
 	default:
-		return "", errors.New("诊断通道只能是 ai 或 daily")
+		return "", false, errors.New("诊断通道只能是 ai 或 daily")
 	}
 }

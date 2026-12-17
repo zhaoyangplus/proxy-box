@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -56,7 +57,11 @@ func TestLookupAssetAllSixTargets(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing asset for %s/%s", tc[0], tc[1])
 		}
-		if spec.URL != releaseBase+spec.Name || len(spec.SHA256) != 64 || spec.Size <= 0 {
+		wantName := "mihomo"
+		if tc[0] == "windows" {
+			wantName += ".exe"
+		}
+		if spec.URL != releaseBase+spec.Name || len(spec.SHA256) != 64 || len(spec.BinarySHA256) != 64 || spec.Size <= 0 || spec.FileName != wantName {
 			t.Fatalf("bad spec for %s/%s: %+v", tc[0], tc[1], spec)
 		}
 	}
@@ -71,10 +76,7 @@ func TestEnsureBinaryMirrorFallbackOnSlowAndBadHash(t *testing.T) {
 	isolatePlatformCore(t)
 
 	archiveBytes, binaryBody := makeHostArchive(t, "mirror-ok")
-	sum := sha256.Sum256(archiveBytes)
-	oldSHA := AssetSHA256
-	AssetSHA256 = hex.EncodeToString(sum[:])
-	t.Cleanup(func() { AssetSHA256 = oldSHA })
+	pinTestArchive(t, archiveBytes, binaryBody)
 
 	restoreLimits(t, 5*time.Second, 15*time.Second, 2)
 	oldWin, oldMin := downloadSlowWindow, downloadMinSpeed
@@ -128,7 +130,7 @@ func TestEnsureBinaryMirrorFallbackOnSlowAndBadHash(t *testing.T) {
 	t.Cleanup(func() { directSourceURLs = oldSources })
 
 	dir := t.TempDir()
-	got, err := EnsureBinary(context.Background(), dir, nil, nil)
+	got, err := ensureStandardBinary(context.Background(), dir, nil, nil)
 	if err != nil {
 		t.Fatalf("EnsureBinary failed: %v", err)
 	}
@@ -150,10 +152,7 @@ func TestEnsureBinaryFinalFallbackAllowsSlowTransfer(t *testing.T) {
 	isolatePlatformCore(t)
 
 	archiveBytes, binaryBody := makeHostArchive(t, "patient-fallback")
-	sum := sha256.Sum256(archiveBytes)
-	oldSHA := AssetSHA256
-	AssetSHA256 = hex.EncodeToString(sum[:])
-	t.Cleanup(func() { AssetSHA256 = oldSHA })
+	pinTestArchive(t, archiveBytes, binaryBody)
 
 	restoreLimits(t, 5*time.Second, 15*time.Second, 1)
 	oldWin, oldMin := downloadSlowWindow, downloadMinSpeed
@@ -183,7 +182,7 @@ func TestEnsureBinaryFinalFallbackAllowsSlowTransfer(t *testing.T) {
 	t.Cleanup(func() { directSourceURLs = oldSources })
 
 	dir := t.TempDir()
-	got, err := EnsureBinary(context.Background(), dir, nil, nil)
+	got, err := ensureStandardBinary(context.Background(), dir, nil, nil)
 	if err != nil {
 		t.Fatalf("final fallback should not abort on low speed: %v", err)
 	}
@@ -191,6 +190,40 @@ func TestEnsureBinaryFinalFallbackAllowsSlowTransfer(t *testing.T) {
 	if err != nil || !bytes.Equal(body, binaryBody) {
 		t.Fatalf("extracted body mismatch err=%v", err)
 	}
+}
+
+func TestCoreDownloadChecksExtractedBytesBeforeReplacing(t *testing.T) {
+	restoreCurlLookup(t, func() (string, error) { return "", exec.ErrNotFound })
+	dir := t.TempDir()
+	dest := filepath.Join(dir, BinaryFileName)
+	previous := hostPayload("previous-installed-version")
+	if err := os.WriteFile(dest, previous, 0755); err != nil {
+		t.Fatal(err)
+	}
+	archive, _ := makeHostArchive(t, "new-archive-with-unexpected-core")
+	pinTestArchive(t, archive, hostPayload("expected-core"))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(archive)
+	}))
+	defer srv.Close()
+	if _, err := downloadAndInstallSource(t.Context(), dir, assetSource{url: srv.URL, attempts: 1}, "", nil); !errors.Is(err, ErrHashMismatch) {
+		t.Fatalf("expected extracted executable checksum failure, got %v", err)
+	}
+	if data, err := os.ReadFile(dest); err != nil || !bytes.Equal(data, previous) {
+		t.Fatalf("previous core changed: %v", err)
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil || len(files) != 1 || files[0].Name() != BinaryFileName {
+		t.Fatalf("temporary files remain: %v, %v", files, err)
+	}
+}
+
+func pinTestArchive(t *testing.T, archive, binary []byte) {
+	t.Helper()
+	oldArchive, oldBinary := AssetSHA256, assetBinarySHA
+	a, b := sha256.Sum256(archive), sha256.Sum256(binary)
+	AssetSHA256, assetBinarySHA = hex.EncodeToString(a[:]), hex.EncodeToString(b[:])
+	t.Cleanup(func() { AssetSHA256, assetBinarySHA = oldArchive, oldBinary })
 }
 
 func makeHostArchive(t *testing.T, tag string) ([]byte, []byte) {

@@ -5,12 +5,9 @@ package core
 import (
 	"strings"
 	"testing"
-
-	"proxy-box/internal/brand"
 )
 
-func TestStealthRenderHasNoOfficialFingerprint(t *testing.T) {
-	prof := brand.Current()
+func TestPrivacyConfigDefaults(t *testing.T) {
 	ports := Ports{Mixed: 41234, Controller: 47891, AIDedicated: 52344, SpeedTest: 55901}
 	raw, err := Render(ConfigParams{
 		MixedPort:       ports.Mixed,
@@ -27,30 +24,33 @@ func TestStealthRenderHasNoOfficialFingerprint(t *testing.T) {
 	}
 	for _, bad := range []string{
 		"27890", "27891", "27892", "27893",
-		"proxybox-ai-dedicated", "proxybox-speedtest",
-		"AI-IDE", "AI-Auto", "SPEEDTEST",
-		"⚡ AUTO", "🤖", "fake-ip", "store-selected: true",
-		"PB-HOP", "PB-SRC", "PB-PIN", "PB-CHAIN",
+		"fake-ip", "store-selected: true", "global-client-fingerprint:",
 	} {
 		if strings.Contains(raw, bad) {
-			t.Errorf("stealth config still contains official token %q", bad)
+			t.Errorf("privacy config includes unexpected setting %q", bad)
 		}
 	}
 	for _, want := range []string{
+		"allow-lan: false",
+		"bind-address: '127.0.0.1'",
+		"external-controller: '127.0.0.1:47891'",
 		"enhanced-mode: redir-host",
 		"store-selected: false",
-		prof.DedicatedListenerName,
-		prof.SpeedTestListenerName,
-		prof.AIGroupName,
-		prof.AIAutoName,
-		prof.SpeedTestGroupName,
-		prof.BrowsingAutoName,
-		prof.TunInterfaceName,
-		prof.HostBinaryName,
+		"log-level: silent",
+		"geo-auto-update: false",
 	} {
 		if !strings.Contains(raw, want) {
-			t.Errorf("stealth config missing %q", want)
+			t.Errorf("privacy config missing %q", want)
 		}
+	}
+	bootstrap := protectedBootstrapConfig(47891, "test-secret")
+	for _, want := range []string{"external-controller: '127.0.0.1:47891'", "log-level: silent", "geo-auto-update: false"} {
+		if !strings.Contains(bootstrap, want) {
+			t.Errorf("protected bootstrap config missing %q", want)
+		}
+	}
+	if strings.Contains(bootstrap, "mixed-port:") || strings.Contains(bootstrap, "listeners:") {
+		t.Fatalf("protected bootstrap config should have no proxy listeners:\n%s", bootstrap)
 	}
 }
 

@@ -27,16 +27,19 @@ func BinaryName() string {
 	return brand.Current().CoreBinaryName
 }
 
-// ValidateLaunch checks the mihomo path and core directory before exec.
+// ValidateLaunch checks the current candidate for diagnostics. It does not
+// authorize a later exec by path; the server uses prepareCore for that.
 // trusted lists extra SHA-256 hex digests, in addition to the official manifest.
 func ValidateLaunch(binaryPath, coreDir string, roots []string, trusted []string) error {
 	if err := validateCoreDir(coreDir, roots); err != nil {
 		return err
 	}
-	if err := validateBinary(binaryPath, coreDir, roots, trusted); err != nil {
+	f, err := openCoreCandidate(binaryPath, coreDir, roots)
+	if err != nil {
 		return err
 	}
-	return nil
+	defer f.Close()
+	return validateExactBinary(f, trusted)
 }
 
 func validateCoreDir(coreDir string, roots []string) error {
@@ -57,43 +60,58 @@ func validateCoreDir(coreDir string, roots []string) error {
 	return nil
 }
 
-func validateBinary(binaryPath, coreDir string, roots []string, trusted []string) error {
+func openCoreCandidate(binaryPath, coreDir string, roots []string) (*os.File, error) {
 	if strings.TrimSpace(binaryPath) == "" || !filepath.IsAbs(binaryPath) || hasDotDot(binaryPath) {
-		return ErrBadBinary
+		return nil, ErrBadBinary
 	}
 	if !strings.EqualFold(filepath.Base(binaryPath), BinaryName()) {
-		return ErrBadBinary
+		return nil, ErrBadBinary
 	}
-	info, err := os.Lstat(binaryPath)
-	if err != nil || info.IsDir() {
-		return ErrBadBinary
-	}
-	resolved := binaryPath
-	if info.Mode()&os.ModeSymlink != 0 {
-		resolved, err = filepath.EvalSymlinks(binaryPath)
-		if err != nil {
-			return ErrBadBinary
-		}
-	}
-	resolved = filepath.Clean(resolved)
-	if !withinRoots(resolved, append(append([]string{}, roots...), coreDir)) {
-		return ErrBadBinary
-	}
-	st, err := os.Stat(resolved)
-	if err != nil || !st.Mode().IsRegular() {
-		return ErrBadBinary
-	}
-	if worldWritable(resolved, st.Mode()) {
-		return ErrBadBinary
-	}
-	if !headerOK(resolved) {
-		return ErrBadBinary
-	}
-	sum, err := fileSHA256(resolved)
+	resolved, err := filepath.EvalSymlinks(binaryPath)
 	if err != nil {
+		return nil, ErrBadBinary
+	}
+	for _, root := range append(append([]string{}, roots...), coreDir) {
+		root = canonicalize(root)
+		rel, ok := pathWithinRoot(resolved, root)
+		if !ok || rel == "." {
+			continue
+		}
+		dir, err := os.OpenRoot(root)
+		if err != nil {
+			continue
+		}
+		f, err := openCoreInRoot(dir, rel, resolved)
+		_ = dir.Close()
+		return f, err
+	}
+	return nil, ErrBadBinary
+}
+
+func openCoreInRoot(dir *os.Root, rel, resolved string) (*os.File, error) {
+	before, err := dir.Lstat(rel)
+	if err != nil || !before.Mode().IsRegular() {
+		return nil, ErrBadBinary
+	}
+	f, err := dir.OpenFile(rel, candidateOpenFlags, 0)
+	if err != nil {
+		return nil, ErrBadBinary
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(before, info) || worldWritable(resolved, info.Mode()) || info.Size() > maxCoreBytes {
+		_ = f.Close()
+		return nil, ErrBadBinary
+	}
+	return f, nil
+}
+
+func validateExactBinary(f *os.File, trusted []string) error {
+	if !headerOK(f) {
 		return ErrBadBinary
 	}
-	if !hashAllowed(sum, trusted) {
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, maxCoreBytes+1))
+	if err != nil || n > maxCoreBytes || !hashAllowed(hex.EncodeToString(h.Sum(nil)), trusted) {
 		return ErrBadBinary
 	}
 	return nil
@@ -112,28 +130,10 @@ func hashAllowed(sum string, trusted []string) bool {
 	return false
 }
 
-func fileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-func headerOK(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
+func headerOK(f *os.File) bool {
 	var buf [4]byte
-	n, err := f.Read(buf[:])
-	if err != nil || n < 2 {
+	n, err := f.ReadAt(buf[:], 0)
+	if err != nil && !errors.Is(err, io.EOF) || n < 2 {
 		return false
 	}
 	if buf[0] == 'M' && buf[1] == 'Z' {
@@ -164,24 +164,29 @@ func hasDotDot(path string) bool {
 }
 
 func canonicalize(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
 	if got, err := filepath.EvalSymlinks(path); err == nil {
 		path = got
 	}
-	return strings.ToLower(filepath.Clean(path))
+	return filepath.Clean(path)
 }
 
 func withinRoots(path string, roots []string) bool {
-	path = canonicalize(path)
-	sep := strings.ToLower(string(filepath.Separator))
 	for _, root := range roots {
-		root = strings.TrimSpace(root)
-		if root == "" {
-			continue
-		}
-		resolved := canonicalize(root)
-		if path == resolved || strings.HasPrefix(path, resolved+sep) {
+		if _, ok := pathWithinRoot(path, canonicalize(root)); ok {
 			return true
 		}
 	}
 	return false
+}
+
+func pathWithinRoot(path, root string) (string, bool) {
+	if !filepath.IsAbs(root) {
+		return "", false
+	}
+	rel, err := filepath.Rel(root, path)
+	return rel, err == nil && !hasDotDot(rel)
 }

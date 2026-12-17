@@ -15,10 +15,12 @@
   };
   var PALETTE = ["#2c7a52", "#0090ff", "#6b5cff", "#d4537e", "#e07a2f", "#0d8a66", "#5856d6", "#7a5af8", "#c4623a", "#1f6feb"];
   var DISABLED = "未开启托管（保持应用默认设置）";
+  var PROXY_ONLY_LABEL = "仅走代理（失败即拒绝）";
   var POLICIES = [
     ["default", "默认"],
     ["dedicated", "专属"],
     ["proxy", "代理"],
+    ["proxy-only", "仅走代理"],
     ["direct", "直连"]
   ];
 
@@ -298,7 +300,7 @@
     var configured = policy !== "default";
     var canRemove = configured || !app.running;
     var segs = u.segHTML("route-" + app.id, POLICIES.map(function (item) {
-      return { v: item[0], html: u.esc(item[1]) };
+      return { v: item[0], html: u.esc(item[1]), title: item[0] === "proxy-only" ? PROXY_ONLY_LABEL : "" };
     }), policy, "sm route-seg").replace("<div ", '<div data-app="' + u.esc(app.id) + '" ');
     var pinned = policy === "node" || policy === "chain";
     var label = policy === "chain" ? "链路 · " + app.chainName : app.node;
@@ -423,6 +425,7 @@
   return {
     ORDER: ORDER,
     DISABLED: DISABLED,
+    PROXY_ONLY_LABEL: PROXY_ONLY_LABEL,
     POLICIES: POLICIES,
     portNumber: portNumber,
     envSnippet: envSnippet,

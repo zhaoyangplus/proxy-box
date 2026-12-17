@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -116,6 +118,10 @@ func (a *appRuntime) coreParams(settings configstore.CoreSettings) core.ConfigPa
 		dir = a.coreDir
 	}
 	cfg, _ := configstore.LoadConfig()
+	var exeName string
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		exeName = filepath.Base(exe)
+	}
 	return core.ConfigParams{
 		MixedPort:       settings.MixedPort,
 		ControllerPort:  settings.ControllerPort,
@@ -127,6 +133,7 @@ func (a *appRuntime) coreParams(settings configstore.CoreSettings) core.ConfigPa
 		BypassCN:        settings.BypassCN,
 		GeoReady:        core.GeoFilesReady(dir),
 		EnabledAIApps:   cfg.EnabledAppIDs(),
+		HostProcessName: exeName,
 		TunEnabled:      (a == nil || !a.serverMode) && settings.TunEnabled,
 		TunStack:        settings.TunStack,
 		DNSMode:         settings.DNSMode,

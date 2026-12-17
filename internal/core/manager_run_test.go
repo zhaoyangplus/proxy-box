@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"proxy-box/internal/clashscript"
 )
 
 func TestMain(m *testing.M) {
@@ -120,6 +122,95 @@ func TestSwitchModeAndReload(t *testing.T) {
 	disk, _ = os.ReadFile(path)
 	if !strings.Contains(string(disk), "providers/alpha.txt") || !strings.Contains(string(disk), "mode: global\n") {
 		t.Fatalf("reloaded\n%s", disk)
+	}
+}
+
+func TestManagerProxyOnlyGuardsModeAndReload(t *testing.T) {
+	var hits atomic.Int32
+	reloadEntered, releaseReload := make(chan struct{}), make(chan struct{})
+	reloadReleased := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sek" {
+			t.Error("controller request missing authentication")
+		}
+		if hits.Add(1) == 2 && r.Method == http.MethodPut {
+			close(reloadEntered)
+			<-releaseReload
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer func() {
+		if !reloadReleased {
+			close(releaseReload)
+		}
+		srv.Close()
+	}()
+	m := NewManager(t.TempDir())
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	base := ConfigParams{MixedPort: 1, ControllerPort: port, AIDedicatedPort: 2, SpeedTestPort: 3, Mode: ModeDirect, Secret: "sek"}
+	m.phase, m.run, m.params = phaseRunning, &running{}, base
+	m.ports = Ports{Mixed: base.MixedPort, Controller: port, AIDedicated: base.AIDedicatedPort, SpeedTest: base.SpeedTestPort}
+	m.configPath = filepath.Join(m.dir, ConfigFileName)
+	initial, err := Render(base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(m.configPath, []byte(initial), 0600); err != nil {
+		t.Fatal(err)
+	}
+	protected := ConfigParams{AppRoutes: []AppRoute{{Enabled: true, ExeName: "Editor.exe", MatchMode: "name", Policy: clashscript.PolicyProxyOnly}}}
+	for _, mode := range []string{"", ModeRule} {
+		protected.Mode = mode
+		if err := m.Reload(t.Context(), protected, nil); !errors.Is(err, ErrProxyOnlyRequiresRule) {
+			t.Fatalf("enabled protection in direct via %q reload: %v", mode, err)
+		}
+	}
+	if raw, err := os.ReadFile(m.configPath); err != nil || string(raw) != initial || hits.Load() != 0 {
+		t.Fatalf("blocked reload affected live or disk config: %v, controller hits %d", err, hits.Load())
+	}
+	if err := m.SwitchMode(t.Context(), ModeRule); err != nil {
+		t.Fatal(err)
+	}
+	reloadDone := make(chan error, 1)
+	go func() { reloadDone <- m.Reload(t.Context(), protected, nil) }()
+	select {
+	case <-reloadEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("proxy-only reload did not reach the controller")
+	}
+	modeDone := make(chan error, 1)
+	go func() { modeDone <- m.SwitchMode(t.Context(), ModeDirect) }()
+	select {
+	case err := <-modeDone:
+		t.Fatalf("mode switch completed during protection reload: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(releaseReload)
+	reloadReleased = true
+	if err := <-reloadDone; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-modeDone; !errors.Is(err, ErrProxyOnlyRequiresRule) {
+		t.Fatalf("concurrent switch bypassed protection: %v", err)
+	}
+	protected.AppRoutes[0].Enabled = false // The caller can edit its draft without changing the live rules.
+	for _, mode := range []string{ModeDirect, ModeGlobal} {
+		if err := m.SwitchMode(t.Context(), mode); !errors.Is(err, ErrProxyOnlyRequiresRule) {
+			t.Fatalf("switched protected core to %s: %v", mode, err)
+		}
+		if err := m.Reload(t.Context(), ConfigParams{Mode: mode}, nil); !errors.Is(err, ErrProxyOnlyRequiresRule) {
+			t.Fatalf("removed protection and switched to %s in one reload: %v", mode, err)
+		}
+	}
+	if raw, err := os.ReadFile(m.configPath); err != nil || !strings.Contains(string(raw), "mode: rule\n") ||
+		!strings.Contains(string(raw), proxyOnlyGroupName) || hits.Load() != 2 || m.Status().Mode != ModeRule {
+		t.Fatalf("protected mode changed: %v, status %+v, controller hits %d", err, m.Status(), hits.Load())
+	}
+	if err := m.Reload(t.Context(), protected, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SwitchMode(t.Context(), ModeDirect); err != nil {
+		t.Fatalf("disabled protection should not block switches: %v", err)
 	}
 }
 

@@ -22,7 +22,7 @@
    PB.topbar(cfg) / PB.setActions(value) / PB.setAcc(value)
    PB.theme.get() / PB.theme.set(pref) / PB.theme.resolved()
    PB.glass.get() / PB.glass.set(level)
-   PB.refreshCore() / PB.refreshSnapshot() -> Promise
+   PB.refreshCore() / PB.refreshSnapshot() / PB.refreshVersion() -> Promise
    PB.state is one object: core, snapshot, version, releasesUrl, update, phase, platform
    PB.openUpdate is assigned later by features/update/dialog.js. The shell calls it when present.
 */
@@ -803,11 +803,15 @@
     var text = $("verText");
     var dot = $("verDot");
     var btn = $("verBtn");
-    if (text) text.textContent = state.version || "…";
+    if (text) text.textContent = state.version || (state.platform === null ? "版本未知" : "…");
     if (server) return;
-    var has = !!(state.update && state.update.hasUpdate);
+    var supported = U.canSelfUpdate(state.platform);
+    var has = !!(supported && state.update && state.update.hasUpdate);
     if (dot) dot.hidden = !has;
-    if (btn) btn.title = has && state.update.latestVersion ? "有可用更新 " + state.update.latestVersion : "检查更新";
+    if (btn) {
+      btn.title = supported ? "检查更新" : "版本信息";
+      if (has && state.update.latestVersion) btn.title = "有可用更新 " + state.update.latestVersion;
+    }
   }
 
   function loadVersion() {
@@ -820,12 +824,21 @@
         if (name) name.textContent = data.appName;
       }
       if (data && data.releasesUrl) state.releasesUrl = data.releasesUrl;
-      if (data && data.platform && typeof data.platform === "object") state.platform = data.platform;
+      state.privacyMode = !!(data && data.privacyMode);
+      state.embeddedCore = !!(data && data.embeddedCore);
+      state.platform = data && typeof data.platform === "object" ? data.platform : null;
       paintVersion();
       if (U.applyShortcutHints) U.applyShortcutHints(document, state.platform);
       emit("platform", state.platform);
       return data;
-    }).catch(function () { return null; });
+    }).catch(function () {
+      if (!state.platform) {
+        state.platform = null;
+        paintVersion();
+        emit("platform", null);
+      }
+      return null;
+    });
   }
 
   function checkUpdate() {
@@ -1062,6 +1075,7 @@
     },
     refreshCore: refreshCore,
     refreshSnapshot: refreshSnapshot,
+    refreshVersion: loadVersion,
     state: state,
     tabs: tabs
   };
@@ -1076,8 +1090,9 @@
     connectEvents();
     refreshCore().catch(function () {});
     refreshSnapshot().catch(function () {});
-    loadVersion();
-    if (!server) checkUpdate();
+    loadVersion().then(function () {
+      if (!server && U.canSelfUpdate(state.platform)) checkUpdate();
+    });
     setInterval(function () { refreshCore().catch(function () {}); }, 10000);
     requestAnimationFrame(function () { placeNav(false); });
   });

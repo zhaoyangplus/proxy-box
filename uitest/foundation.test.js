@@ -76,12 +76,15 @@ test("bytes, ms, mbps, and date format the values callers render", function () {
   assert.equal(U.date("not-a-date"), "");
 });
 
-test("maskUrl keeps the origin and hides a long path", function () {
-  assert.equal(U.maskUrl("https://example.com/abcdefghijklmnop"), "https://example.com/abcdefghijk••••");
-  assert.equal(U.maskUrl("https://example.com/short"), "https://example.com/short");
-  assert.equal(U.maskUrl("http://a.b/12345678901234"), "http://a.b/12345678901••••");
-  assert.equal(U.maskUrl("http://a.b/1234567890123"), "http://a.b/1234567890123");
-  assert.equal(U.maskUrl("not a url"), "not a url");
+test("maskUrl exposes only the HTTP origin and never falls back to raw credentials", function () {
+  assert.equal(U.maskUrl("https://example.com/abcdefghijklmnop"), "https://example.com/••••");
+  assert.equal(U.maskUrl("https://example.com/key"), "https://example.com/••••");
+  assert.equal(U.maskUrl("HTTPS://example.com?token=private"), "https://example.com/••••");
+  assert.equal(U.maskUrl("https://name:secret@example.com:8443/#abc"), "https://example.com:8443/••••");
+  assert.equal(U.maskUrl("http://[::1]:8000/a"), "http://[::1]:8000/••••");
+  assert.equal(U.maskUrl("https://bad host/secret"), "••••");
+  assert.equal(U.maskUrl("not a url"), "••••");
+  assert.equal(U.maskUrl("file:///secret"), "••••");
   assert.equal(U.maskUrl(null), "");
 });
 

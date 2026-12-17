@@ -67,6 +67,10 @@ func (a *appRuntime) watchSelection(ctx context.Context, group string) {
 }
 
 func (a *appRuntime) runSelection(ctx context.Context, group string, s *selectionSchedule, cfg configstore.AppConfig, now func() time.Time) {
+	if !cfg.BackgroundNetworkPermissions().HealthChecks {
+		*s = selectionSchedule{}
+		return
+	}
 	if cfg.ChannelChain(group == core.ProxyGroupName) != "" {
 		return
 	}

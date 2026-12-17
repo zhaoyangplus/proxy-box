@@ -7,11 +7,19 @@ import (
 	"strings"
 	"testing"
 
+	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
 	"proxy-box/internal/diagnostics"
 )
 
 func TestDiagnosticsChannel(t *testing.T) {
+	useTempConfig(t)
+	if err := configstore.UpdateConfig(func(cfg *configstore.AppConfig) error {
+		cfg.BackgroundNetwork.HealthChecks = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	var ports []int
 	rt := &appRuntime{
 		core: &fakeCore{running: true, ports: core.Ports{Mixed: 27890, AIDedicated: 27892}},

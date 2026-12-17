@@ -15,6 +15,11 @@
     return !!(PB.state.core && PB.state.core.running);
   }
 
+  function backgroundAllowed() {
+    var cfg = PB.state.snapshot && PB.state.snapshot.appConfig;
+    return !!(cfg && cfg.backgroundNetwork && cfg.backgroundNetwork.healthChecks);
+  }
+
   function view() {
     return L.viewRun(runs, channel);
   }
@@ -43,7 +48,7 @@
       return;
     }
     if (!current.report) {
-      rootEl.innerHTML = L.blockedHTML(!current.running && current.error ? current.error : "");
+      rootEl.innerHTML = L.blockedHTML(!current.running && (current.error || (!backgroundAllowed() && "后台联网诊断未授权。可点击工具栏“重新诊断”发起一次检测。")) || "");
       return;
     }
     rootEl.innerHTML = L.pageHTML(current.report, { onlyIssues: onlyIssues, open: openMap, inflight: current.running });
@@ -55,12 +60,16 @@
       render();
       return;
     }
+    if (!fromUser && !backgroundAllowed()) {
+      render();
+      return;
+    }
     var started = L.beginRun(runs, channel);
     runs = started.book;
     var asked = started.channel;
     var token = started.run;
     render();
-    PB.api("POST", "/api/diagnostics", { channel: asked }).then(function (data) {
+    PB.api("POST", "/api/diagnostics", { channel: asked, userInitiated: !!fromUser }).then(function (data) {
       var report = L.mapReport(data);
       report.channel = asked;
       var done = L.finishRun(runs, asked, token, { ok: true, report: report });

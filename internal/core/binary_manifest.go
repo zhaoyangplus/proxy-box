@@ -135,7 +135,7 @@ func LookupAsset(goos, goarch string) (AssetSpec, bool) {
 		BinarySHA256: a.BinarySHA256,
 		Size:         a.Size,
 		Archive:      archive,
-		FileName:     coreBinaryNameFor("linux"),
+		FileName:     a.FileName,
 	}, true
 }
 
@@ -149,6 +149,7 @@ var currentCore, haveCore = lookupCoreAsset(runtime.GOOS, runtime.GOARCH)
 var (
 	AssetName      = currentCore.Name
 	AssetSHA256    = currentCore.SHA256
+	assetBinarySHA = currentCore.BinarySHA256
 	AssetSize      = currentCore.Size
 	AssetURL       = releaseBase + currentCore.Name
 	BinaryFileName = currentCore.FileName

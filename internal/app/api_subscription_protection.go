@@ -55,8 +55,8 @@ func (a *appRuntime) handleSubscriptionProtection(w http.ResponseWriter, r *http
 }
 
 // Even when updates are unlocked, listing and editing never need the original URL.
-func subscriptionView(s configstore.Subscription) configstore.Subscription {
-	if configstore.SubscriptionProtectionEnabled() {
+func subscriptionView(s configstore.Subscription, protected bool) configstore.Subscription {
+	if protected {
 		s.URL = ""
 		s.UserAgent = ""
 	}
@@ -66,11 +66,18 @@ func subscriptionView(s configstore.Subscription) configstore.Subscription {
 	return s
 }
 
-func subscriptionViews(subs []configstore.Subscription) []configstore.Subscription {
+func subscriptionResult(s configstore.Subscription) subResponse {
+	return subResponse{OK: true, Subscription: subscriptionView(s, configstore.SubscriptionProtectionEnabled())}
+}
+
+// The UI replaces its entire list after both GET and batch refresh. Use the
+// same protection state for the response flag and every item in that list.
+func subscriptionListView(subs []configstore.Subscription) subsResponse {
+	protected := configstore.SubscriptionProtectionEnabled()
 	for i, s := range subs {
-		subs[i] = subscriptionView(s)
+		subs[i] = subscriptionView(s, protected)
 	}
-	return subs
+	return subsResponse{Subscriptions: subs, Protected: protected}
 }
 
 func safeSubscriptionError(err error) error {

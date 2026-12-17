@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"proxy-box/internal/brand"
 )
 
-const (
-	envBlockStart = "# >>> proxy-box managed env >>>"
-	envBlockEnd   = "# <<< proxy-box managed env <<<"
+var (
+	envBlockStart = brand.Current().EnvBlockStart
+	envBlockEnd   = brand.Current().EnvBlockEnd
 )
 
 // ShellRCFile picks ~/.zshrc, ~/.bashrc, or ~/.profile from the shell path.
@@ -111,7 +113,7 @@ func writeBackedUp(path string, raw []byte, next string) error {
 	mode := os.FileMode(0644)
 	if st, err := os.Stat(path); err == nil {
 		mode = st.Mode().Perm()
-		if err := os.WriteFile(path+".proxy-box.bak", raw, mode); err != nil {
+		if err := os.WriteFile(path+brand.Current().ConfigBackupSuffix, raw, mode); err != nil {
 			return err
 		}
 	}

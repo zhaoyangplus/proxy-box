@@ -202,18 +202,7 @@ func (a *appRuntime) handleCoreMode(rw http.ResponseWriter, r *http.Request) {
 func (a *appRuntime) applyCoreMode(ctx context.Context, mode string) (modeResponse, error) {
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	a.opMu.Lock()
-	err := a.core.SwitchMode(ctx, mode)
-	if err != nil {
-		a.opMu.Unlock()
-		return modeResponse{}, err
-	}
-	settings, err := configstore.LoadCoreSettings()
-	if err != nil {
-		a.opMu.Unlock()
-		return modeResponse{}, err
-	}
-	settings.Mode = mode
-	err = configstore.SaveCoreSettings(settings)
+	err := a.switchAndPersistMode(ctx, mode)
 	a.opMu.Unlock()
 	if err != nil {
 		return modeResponse{}, err
@@ -228,6 +217,30 @@ func (a *appRuntime) applyCoreMode(ctx context.Context, mode string) (modeRespon
 		resp.Global = target
 	}
 	return resp, nil
+}
+
+// Caller holds opMu to keep the persisted route check and mode change atomic
+// with respect to routing edits.
+func (a *appRuntime) switchAndPersistMode(ctx context.Context, mode string) error {
+	if mode == core.ModeGlobal || mode == core.ModeDirect {
+		cfg, err := configstore.LoadConfig()
+		if err != nil {
+			return err
+		}
+		if hasProxyOnlyRoutes(&cfg) {
+			return core.ErrProxyOnlyRequiresRule
+		}
+	}
+	if a.core == nil {
+		return core.ErrNotRunning
+	}
+	if err := a.core.SwitchMode(ctx, mode); err != nil {
+		return err
+	}
+	return configstore.UpdateCoreSettings(func(settings *configstore.CoreSettings) error {
+		settings.Mode = mode
+		return nil
+	})
 }
 
 func (a *appRuntime) followGlobal() (string, error) {

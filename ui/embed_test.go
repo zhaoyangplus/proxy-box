@@ -18,6 +18,12 @@ func TestEmbeddedPageAssets(t *testing.T) {
 			return
 		}
 		file := path.Join(path.Dir(from), name)
+		if file == "mark.png" {
+			if len(Mark()) == 0 {
+				t.Errorf("%s references empty active mark", from)
+			}
+			return
+		}
 		if _, err := fs.Stat(Files, file); err != nil {
 			t.Errorf("%s references missing asset %s", from, file)
 		}

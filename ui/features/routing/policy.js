@@ -3,7 +3,8 @@
   var esc = PB.esc,
     ic = PB.ic;
   var nodeLabel = PB.nodeLabel || esc;
-  var names = { dedicated: "专属通道", proxy: "日常代理", direct: "直连", node: "指定节点", chain: "链式代理" };
+  var names = { dedicated: "专属通道", proxy: "日常代理", "proxy-only": "仅走代理（失败即拒绝）", direct: "直连", node: "指定节点", chain: "链式代理" };
+  var proxyOnlyScope = "仅保护进入本机代理且匹配规则的新连接。不保护绕过代理或内核停止后自行直连的流量。";
 
   function sections(active) {
     var mode = PB.state.core && PB.state.core.mode;
@@ -17,11 +18,12 @@
     );
     var note =
       mode && mode !== "rule"
-        ? "当前不是规则模式，切回规则分流后生效"
+        ? "请切回规则分流，再启用「仅走代理」规则"
         : active === "apps"
-          ? "应用规则优先于网站规则，仅影响新连接"
-          : "子域名优先，同域名精确匹配优先";
-    return '<div class="policy-sections">' + controls + '<span class="caption">' + note + "</span></div>";
+          ? "普通应用规则优先于普通网站规则"
+          : "普通网站规则先匹配较具体的域名，同域名精确匹配优先";
+    return '<div class="policy-sections">' + controls + '<span class="caption">' + note + "</span>" +
+      '<p class="caption proxy-only-note">「' + names["proxy-only"] + '」优先于普通规则。' + proxyOnlyScope + "</p></div>";
   }
 
   function siteActions() {
@@ -48,7 +50,7 @@
           "</div></div>" +
           '<button class="btn sm site-via" data-act="site-edit"' +
           index +
-          ' title="修改策略">' +
+          ' title="修改策略' + (s.policy === "proxy-only" ? " · " + names["proxy-only"] : "") + '">' +
           ic("pencil") +
           '<span class="ellipsis">' +
           (s.policy === "node" ? nodeLabel(via) : esc(via)) +
@@ -134,10 +136,11 @@
         PB.choiceHTML("rulePolicy", "分流策略", policies, policy) + "</div>";
     PB.openSheet({
       title: app ? "指定节点或链路" : site ? "修改网站策略" : "添加网站规则",
-      sub: app ? app.name || app.exeName : "规则模式下对新连接生效，应用规则优先",
+      sub: app ? app.name || app.exeName : "规则模式下对新连接生效",
       body:
         '<div class="form">' +
         domainFields +
+        (app ? "" : '<p class="caption" id="proxyOnlyScope" hidden>' + proxyOnlyScope + "</p>") +
         '<div class="form" id="routeChain" hidden><div class="fl">选择链路<div id="routeChoices"></div></div>' +
         '<div class="caption" id="routePath"></div></div>' +
         '<div id="pinFields" class="form" hidden>' +
@@ -188,6 +191,7 @@
 
         function update() {
           error.textContent = "";
+          if (!app) card.querySelector("#proxyOnlyScope").hidden = policy !== "proxy-only";
           chainBox.hidden = policy !== "chain";
           if (!chainBox.hidden) {
             chainChoices.textContent = "正在读取链路…";

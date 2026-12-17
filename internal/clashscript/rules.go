@@ -106,10 +106,7 @@ func OwnProcess(goos, goarch string) string {
 	if !knownTarget(goos, goarch) {
 		return ""
 	}
-	if brand.Stealth() {
-		return brand.Current().HostBinaryName
-	}
-	return brand.OfficialFor(goos).HostBinaryName
+	return brand.CurrentFor(goos).HostBinaryName
 }
 
 func knownTarget(goos, goarch string) bool {

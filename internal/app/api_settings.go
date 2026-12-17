@@ -91,6 +91,30 @@ func mergeAppConfig(current configstore.AppConfig, body []byte) (configstore.App
 			return current, err
 		}
 	}
+	if value, ok := raw["backgroundNetwork"]; ok {
+		var edits map[string]json.RawMessage
+		if err := json.Unmarshal(value, &edits); err != nil || edits == nil {
+			return current, errors.New("后台联网授权必须是对象")
+		}
+		p := current.BackgroundNetworkPermissions()
+		for key, rawValue := range edits {
+			var on *bool
+			if err := json.Unmarshal(rawValue, &on); err != nil || on == nil {
+				return current, errors.New("后台联网授权只能是 true 或 false")
+			}
+			switch key {
+			case "subscriptionRefresh":
+				p.SubscriptionRefresh = *on
+			case "geoDownload":
+				p.GeoDownload = *on
+			case "healthChecks":
+				p.HealthChecks = *on
+			default:
+				return current, errors.New("未知的后台联网授权项")
+			}
+		}
+		out.BackgroundNetwork = &p
+	}
 	if err := out.DailyRouting.Validate(); err != nil {
 		return current, err
 	}

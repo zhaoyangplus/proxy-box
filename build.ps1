@@ -1,14 +1,24 @@
-param([switch]$Stealth)
+param([switch]$Stealth, [switch]$Obfuscate)
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+$privacy = $Stealth -or $env:STEALTH -eq "1"
+if ($Obfuscate -or $env:STEALTH_GARBLE -eq "1" -or ($privacy -and $env:GARBLE_BIN)) {
+    throw "-Obfuscate, STEALTH_GARBLE and GARBLE_BIN are no longer supported. Use the standard Go builder."
+}
+if ($privacy -and $env:STEALTH_VERSION) {
+    throw "STEALTH_VERSION is no longer supported. The Privacy build version comes from PRIVACY_VERSION."
+}
+
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
 
-$version = (Get-Content -Raw -Path (Join-Path $root "VERSION")).Trim()
-if ($version -notmatch '^v\d+\.\d+\.\d+$') {
-    throw "VERSION must look like vMAJOR.MINOR.PATCH"
+$versionFile = if ($privacy) { 'PRIVACY_VERSION' } else { 'VERSION' }
+$versionPattern = if ($privacy) { '^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' } else { '^v[0-9]+\.[0-9]+\.[0-9]+$' }
+$version = (Get-Content -Raw -LiteralPath (Join-Path $root $versionFile)).Trim()
+if ($version -cnotmatch $versionPattern) {
+    throw "Invalid build version in $versionFile"
 }
 
 if ([string]::IsNullOrWhiteSpace($env:PROXYBOX_DIST)) {
@@ -16,10 +26,11 @@ if ([string]::IsNullOrWhiteSpace($env:PROXYBOX_DIST)) {
 } else {
     $dist = $env:PROXYBOX_DIST
 }
-New-Item -ItemType Directory -Force -Path $dist | Out-Null
+$dist = (New-Item -ItemType Directory -Force -Path $dist).FullName
 
-if ($Stealth -or $env:STEALTH -eq "1") {
-    $stealthVersion = if ([string]::IsNullOrWhiteSpace($env:STEALTH_VERSION)) { "10.0.19041.1" } else { $env:STEALTH_VERSION }
+$hostName = "ProxyBox.exe"
+$coreName = "mihomo.exe"
+if ($privacy) {
     $brandLines = & go run -tags stealth ./scripts/brandinfo windows
     if ($LASTEXITCODE -ne 0) { throw "brandinfo failed" }
     $brand = @{}
@@ -29,118 +40,36 @@ if ($Stealth -or $env:STEALTH -eq "1") {
     }
     $hostName = $brand["host"]
     $coreName = $brand["core"]
-    if ([string]::IsNullOrWhiteSpace($hostName) -or [string]::IsNullOrWhiteSpace($coreName)) {
-        throw "brandinfo did not return host and core names"
+    if ($hostName -cne "ProxyBox-Privacy.exe" -or $coreName -cne "mihomo.exe") {
+        throw "Unexpected Privacy identifiers in brandinfo for Windows"
     }
-    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($hostName)
-
-    $env:CGO_ENABLED = "0"
-    $env:GOOS = "windows"
-    $ldflags = "-s -w -H=windowsgui -buildid= -X main.appVersion=$stealthVersion"
-
-    $backup = Join-Path ([System.IO.Path]::GetTempPath()) ("proxybox-rsrc-" + [System.Guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Force -Path $backup | Out-Null
-    $sysoNames = @("rsrc_windows_amd64.syso", "rsrc_windows_arm64.syso")
-    $had = @{}
-    foreach ($name in $sysoNames) {
-        $src = Join-Path $root $name
-        if (Test-Path -Path $src -PathType Leaf) {
-            Copy-Item -Force $src (Join-Path $backup $name)
-            $had[$name] = $true
-        } else {
-            $had[$name] = $false
-        }
-    }
-
-    function Resolve-MihomoForArch([string]$Arch) {
-        $candidates = @()
-        if ($Arch -eq "amd64") {
-            if (-not [string]::IsNullOrWhiteSpace($env:PROXYBOX_MIHOMO_AMD64)) { $candidates += $env:PROXYBOX_MIHOMO_AMD64 }
-            $candidates += (Join-Path $dist "mihomo-windows-amd64.exe")
-            $candidates += (Join-Path $dist "mihomo.exe")
-        } else {
-            if (-not [string]::IsNullOrWhiteSpace($env:PROXYBOX_MIHOMO_ARM64)) { $candidates += $env:PROXYBOX_MIHOMO_ARM64 }
-            $candidates += (Join-Path $dist "mihomo-windows-arm64.exe")
-        }
-        foreach ($cand in $candidates) {
-            if (Test-Path -Path $cand -PathType Leaf) { return $cand }
-        }
-        return $null
-    }
-
-    function New-StealthZip([string]$Arch, [string]$ExePath, [string]$MihomoPath) {
-        $zipPath = Join-Path $dist ("{0}-windows-{1}.zip" -f $baseName, $Arch)
-        if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
-        $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("net-helper-zip-" + [System.Guid]::NewGuid().ToString("N"))
-        New-Item -ItemType Directory -Force -Path $stage | Out-Null
-        try {
-            Copy-Item -Force $ExePath (Join-Path $stage $hostName)
-            if (-not [string]::IsNullOrWhiteSpace($MihomoPath) -and (Test-Path -Path $MihomoPath -PathType Leaf)) {
-                Copy-Item -Force $MihomoPath (Join-Path $stage $coreName)
-            }
-            Push-Location $stage
-            try {
-                $items = Get-ChildItem -File | Select-Object -ExpandProperty Name
-                Compress-Archive -Path $items -DestinationPath $zipPath -Force
-            } finally {
-                Pop-Location
-            }
-        } finally {
-            Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
-        }
-    }
-
-    try {
-        & go run ./scripts/gen-stealth-res.go -out $root -exe $hostName -version $stealthVersion
-        if ($LASTEXITCODE -ne 0) { throw "gen-stealth-res failed" }
-        $outputs = @()
-        foreach ($arch in @("amd64", "arm64")) {
-            $env:GOARCH = $arch
-            $out = Join-Path $dist ("{0}-windows-{1}.exe" -f $baseName, $arch)
-            & go build -trimpath -buildvcs=false -tags "webonly stealth" -ldflags $ldflags -o $out .
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            Remove-Item Env:GOARCH -ErrorAction SilentlyContinue
-            & go run ./scripts/strip-buildinfo.go $out | Write-Host
-            if ($LASTEXITCODE -ne 0) { throw "strip-buildinfo failed" }
-            $mihomo = Resolve-MihomoForArch $arch
-            New-StealthZip $arch $out $mihomo
-            $outputs += $out
-            $outputs += (Join-Path $dist ("{0}-windows-{1}.zip" -f $baseName, $arch))
-        }
-        foreach ($path in $outputs) {
-            $item = Get-Item -Path $path
-            $hash = (Get-FileHash -Algorithm SHA256 -Path $path).Hash.ToLower()
-            Write-Output ("{0}  {1} bytes  SHA256 {2}" -f $item.Name, $item.Length, $hash)
-        }
-    } finally {
-        foreach ($name in $sysoNames) {
-            $dest = Join-Path $root $name
-            if ($had[$name]) {
-                Copy-Item -Force (Join-Path $backup $name) $dest
-            } else {
-                Remove-Item -Force $dest -ErrorAction SilentlyContinue
-            }
-        }
-        Remove-Item -Recurse -Force $backup -ErrorAction SilentlyContinue
-    }
-    exit 0
 }
 
-$env:CGO_ENABLED = "0"
-$env:GOOS = "windows"
+$baseName = [System.IO.Path]::GetFileNameWithoutExtension($hostName)
+# Both editions use the checked-in Proxy Box icon and manifest resources.
 $ldflags = "-s -w -H=windowsgui -X main.appVersion=$version"
 
-function Build-ProxyBox([string]$Arch, [string]$OutName) {
-    $env:GOARCH = $Arch
-    & go build -trimpath -ldflags $ldflags -o (Join-Path $dist $OutName) .
-    if ($LASTEXITCODE -ne 0) {
-        exit $LASTEXITCODE
+function Build-ProxyBox([string]$Arch, [string]$OutPath, [string]$MihomoPath) {
+    if ($privacy) {
+        & go run ./scripts/embed-mihomo.go build windows $Arch $MihomoPath $OutPath $ldflags
+        if ($LASTEXITCODE -ne 0) { throw "embedded Privacy build failed for windows/$Arch" }
+        return
+    }
+    $oldGoos = $env:GOOS
+    $oldGoarch = $env:GOARCH
+    $oldCgo = $env:CGO_ENABLED
+    try {
+        $env:CGO_ENABLED = "0"
+        $env:GOOS = "windows"
+        $env:GOARCH = $Arch
+        & go build -trimpath -ldflags $ldflags -o $OutPath .
+        if ($LASTEXITCODE -ne 0) { throw "go build failed for windows/$Arch" }
+    } finally {
+        $env:GOOS = $oldGoos
+        $env:GOARCH = $oldGoarch
+        $env:CGO_ENABLED = $oldCgo
     }
 }
-
-Build-ProxyBox "amd64" "ProxyBox-windows-amd64.exe"
-Copy-Item -Force (Join-Path $dist "ProxyBox-windows-amd64.exe") (Join-Path $dist "ProxyBox.exe")
-Build-ProxyBox "arm64" "ProxyBox-windows-arm64.exe"
 
 function Resolve-BundledMihomo([string]$Arch) {
     $candidates = @()
@@ -157,58 +86,73 @@ function Resolve-BundledMihomo([string]$Arch) {
         $candidates += (Join-Path $dist "mihomo-windows-arm64.exe")
     }
     foreach ($cand in $candidates) {
-        if (Test-Path -Path $cand -PathType Leaf) {
+        if (Test-Path -LiteralPath $cand -PathType Leaf) {
             return $cand
         }
     }
     return $null
 }
 
-function New-DistZip([string]$ZipName, [string[]]$DistFiles, [string]$MihomoPath) {
-    $zipPath = Join-Path $dist $ZipName
-    if (Test-Path $zipPath) {
-        Remove-Item -Force $zipPath
-    }
-    $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("proxybox-zip-" + [System.Guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Force -Path $stage | Out-Null
+function New-DistZip([string]$Arch, [string]$ZipPath, [string[]]$ExePaths, [string]$MihomoPath) {
+    $stage = Join-Path $dist (".proxybox-zip-" + [System.Guid]::NewGuid().ToString("N"))
+    $payload = Join-Path $stage "payload"
+    New-Item -ItemType Directory -Force -Path $payload | Out-Null
     try {
-        foreach ($name in $DistFiles) {
-            Copy-Item -Force (Join-Path $dist $name) (Join-Path $stage $name)
+        foreach ($exe in $ExePaths) {
+            $name = if ($privacy) { $hostName } else { [System.IO.Path]::GetFileName($exe) }
+            Copy-Item -LiteralPath $exe -Destination (Join-Path $payload $name)
         }
-        if (-not [string]::IsNullOrWhiteSpace($MihomoPath) -and (Test-Path -Path $MihomoPath -PathType Leaf)) {
-            Copy-Item -Force $MihomoPath (Join-Path $stage "mihomo.exe")
+        if ($privacy) {
+            Copy-Item -LiteralPath (Join-Path $root "assets\MIHOMO_NOTICE.txt") -Destination $payload
+            Copy-Item -LiteralPath (Join-Path $root "assets\MIHOMO_LICENSE.txt") -Destination $payload
+        } elseif (-not [string]::IsNullOrWhiteSpace($MihomoPath)) {
+            $coreCopy = Join-Path $payload $coreName
+            Copy-Item -LiteralPath $MihomoPath -Destination $coreCopy
+            & go run ./scripts/verify-core.go windows $Arch $coreCopy
+            if ($LASTEXITCODE -ne 0) { throw "mihomo verification failed for windows/$Arch" }
             $notice = Join-Path $root "assets\MIHOMO_NOTICE.txt"
-            if (Test-Path -Path $notice -PathType Leaf) {
-                Copy-Item -Force $notice (Join-Path $stage "MIHOMO_NOTICE.txt")
-            }
+            Copy-Item -LiteralPath $notice -Destination (Join-Path $payload "MIHOMO_NOTICE.txt")
         }
-        Push-Location $stage
-        try {
-            $items = Get-ChildItem -File | Select-Object -ExpandProperty Name
-            Compress-Archive -Path $items -DestinationPath $zipPath -Force
-        }
-        finally {
-            Pop-Location
-        }
-    }
-    finally {
-        Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+        $items = Get-ChildItem -LiteralPath $payload -File | Select-Object -ExpandProperty FullName
+        $tmpZip = Join-Path $stage "package.zip"
+        Compress-Archive -LiteralPath $items -DestinationPath $tmpZip
+        Move-Item -Force -LiteralPath $tmpZip -Destination $ZipPath
+    } finally {
+        Remove-Item -Recurse -Force -LiteralPath $stage -ErrorAction SilentlyContinue
     }
 }
 
-$amd64Mihomo = Resolve-BundledMihomo "amd64"
-$arm64Mihomo = Resolve-BundledMihomo "arm64"
-New-DistZip "ProxyBox-windows-amd64.zip" @("ProxyBox-windows-amd64.exe", "ProxyBox.exe") $amd64Mihomo
-New-DistZip "ProxyBox-windows-arm64.zip" @("ProxyBox-windows-arm64.exe") $arm64Mihomo
-
 function Show-FileHashLine([string]$Path) {
-    $item = Get-Item -Path $Path
-    $hash = (Get-FileHash -Algorithm SHA256 -Path $Path).Hash.ToLower()
+    $item = Get-Item -LiteralPath $Path
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant()
     Write-Output ("{0}  {1} bytes  SHA256 {2}" -f $item.Name, $item.Length, $hash)
 }
 
-Show-FileHashLine (Join-Path $dist "ProxyBox-windows-amd64.exe")
-Show-FileHashLine (Join-Path $dist "ProxyBox.exe")
-Show-FileHashLine (Join-Path $dist "ProxyBox-windows-arm64.exe")
-Show-FileHashLine (Join-Path $dist "ProxyBox-windows-amd64.zip")
-Show-FileHashLine (Join-Path $dist "ProxyBox-windows-arm64.zip")
+$arches = @("amd64", "arm64")
+$mihomoByArch = @{}
+foreach ($arch in $arches) {
+    $mihomoByArch[$arch] = Resolve-BundledMihomo $arch
+    if ($privacy -and -not $mihomoByArch[$arch]) {
+        $expected = Join-Path $dist "mihomo-windows-$arch.exe"
+        throw "Privacy package requires the official mihomo for windows/$arch. Run: go run ./scripts/fetch-mihomo.go windows $arch `"$expected`""
+    }
+}
+
+$outputs = @()
+foreach ($arch in $arches) {
+    $name = "{0}-windows-{1}" -f $baseName, $arch
+    $out = Join-Path $dist "$name.exe"
+    $zip = Join-Path $dist "$name.zip"
+    Build-ProxyBox $arch $out $mihomoByArch[$arch]
+    $exePaths = @($out)
+    if (-not $privacy -and $arch -eq "amd64") {
+        $aliasPath = Join-Path $dist $hostName
+        Copy-Item -Force -LiteralPath $out -Destination $aliasPath
+        $exePaths += $aliasPath
+    }
+    New-DistZip $arch $zip $exePaths $mihomoByArch[$arch]
+    $outputs += $exePaths + @($zip)
+}
+foreach ($path in $outputs) {
+    Show-FileHashLine $path
+}

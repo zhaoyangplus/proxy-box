@@ -118,3 +118,82 @@ func TestBackgroundPickRespectsManualLock(t *testing.T) {
 		t.Fatal("manual selection lost")
 	}
 }
+
+func TestProxyOnlyRoutesRequireRuleModeBeforeSaving(t *testing.T) {
+	const appRoute = `{"id":"edit","exeName":"Editor.exe","matchMode":"name","enabled":true,"policy":"proxy-only"}`
+	const siteRoute = `{"domain":"safe.example","matchMode":"suffix","enabled":true,"policy":"proxy-only"}`
+	for _, tc := range []struct {
+		name, savedMode string
+		core            *fakeCore
+	}{
+		{"saved direct", core.ModeDirect, &fakeCore{}},
+		{"saved global", core.ModeGlobal, &fakeCore{}},
+		{"live direct", core.ModeRule, &fakeCore{running: true, mode: core.ModeDirect}},
+		{"live global", core.ModeRule, &fakeCore{running: true, mode: core.ModeGlobal}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			useTempConfig(t)
+			if err := configstore.UpdateCoreSettings(func(s *configstore.CoreSettings) error { s.Mode = tc.savedMode; return nil }); err != nil {
+				t.Fatal(err)
+			}
+			a := &appRuntime{core: tc.core}
+			for _, rec := range []*httptest.ResponseRecorder{
+				postJSON(a.handleAppRoutes, appRoute), postJSON(a.handleSites, siteRoute),
+			} {
+				if rec.Code == http.StatusOK || !strings.Contains(rec.Body.String(), core.ErrProxyOnlyRequiresRule.Error()) {
+					t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+				}
+			}
+			cfg := mustAppConfig(t)
+			if len(cfg.AppRoutes) != 0 || len(cfg.SiteRoutes) != 0 || tc.core.reloads != 0 {
+				t.Fatalf("illegal protection reached config/core: %+v, %+v, reloads %d", cfg.AppRoutes, cfg.SiteRoutes, tc.core.reloads)
+			}
+		})
+	}
+}
+
+func TestProxyOnlyRoutesSaveAndReachLiveCore(t *testing.T) {
+	useTempConfig(t)
+	fc := &fakeCore{running: true, mode: core.ModeRule}
+	a := &appRuntime{core: fc}
+	const stale = `,"node":"stale","provider":"stale","chainId":"stale"}`
+	const appRoute = `{"id":"edit","exeName":"Editor.exe","matchMode":"name","enabled":true,"policy":"proxy-only"`
+	const siteRoute = `{"domain":"SAFE.Example.","matchMode":"suffix","enabled":true,"policy":"proxy-only"`
+	for _, rec := range []*httptest.ResponseRecorder{
+		postJSON(a.handleAppRoutes, appRoute+stale), postJSON(a.handleSites, siteRoute+stale),
+	} {
+		if rec.Code != http.StatusOK {
+			t.Fatal(rec.Body.String())
+		}
+	}
+	cfg := mustAppConfig(t)
+	if len(cfg.AppRoutes) != 1 || len(cfg.SiteRoutes) != 1 || !fc.last.HasProxyOnlyRoutes() {
+		t.Fatalf("rules were not saved and applied: %+v %+v", cfg.AppRoutes, cfg.SiteRoutes)
+	}
+	app, site := fc.last.AppRoutes[0], fc.last.SiteRoutes[0]
+	if app.Policy != "proxy-only" || !app.Enabled || app.Node != "" || app.Provider != "" || app.ChainID != "" ||
+		site.Policy != "proxy-only" || !site.Enabled || site.Node != "" || site.Provider != "" || site.ChainID != "" || site.Domain != "safe.example" {
+		t.Fatalf("unexpected rules: %+v, %+v", app, site)
+	}
+	if rec := postJSON(a.handleSites, strings.Replace(siteRoute, `"enabled":true,`, "", 1)+"}"); rec.Code != http.StatusOK || !fc.last.SiteRoutes[0].Enabled {
+		t.Fatalf("partial edit implicitly disabled a protected site: %s", rec.Body.String())
+	}
+	if rec := postJSON(a.handleAppRoutes, `{"id":"edit","name":"Renamed"}`); rec.Code != http.StatusOK || !fc.last.AppRoutes[0].Enabled {
+		t.Fatalf("partial edit implicitly disabled a protected app: %s", rec.Body.String())
+	}
+	fc.failReloads = 1
+	if rec := postJSON(a.handleSites, strings.Replace(siteRoute, "true", "false", 1)+"}"); rec.Code == http.StatusOK || !fc.last.SiteRoutes[0].Enabled {
+		t.Fatalf("failed edit did not roll protection back: %s", rec.Body.String())
+	}
+}
+
+func TestProxyOnlyRouteUpdateCannotMissStartingCore(t *testing.T) {
+	useTempConfig(t)
+	a := &appRuntime{core: &fakeCore{}}
+	a.lifecycleMu.Lock()
+	rec := postJSON(a.handleSites, `{"domain":"private.example","matchMode":"exact","enabled":true,"policy":"proxy-only"}`)
+	a.lifecycleMu.Unlock()
+	if rec.Code == http.StatusOK || len(mustAppConfig(t).SiteRoutes) != 0 {
+		t.Fatalf("protection update acknowledged during startup: %d %s", rec.Code, rec.Body.String())
+	}
+}

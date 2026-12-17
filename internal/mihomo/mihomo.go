@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/clashscript"
 )
 
@@ -571,7 +572,8 @@ func (c *Client) ListGroupNodes(groupName string, runDelayTest bool) (*NodeListR
 		if !ok {
 			continue
 		}
-		if isAutoGroupType(p.Type) {
+		if isAutoGroupType(p.Type) || (brand.Stealth() && strings.EqualFold(p.Type, "Selector") &&
+			((groupName == AIGroupName && member == AIAutoName) || (groupName == "PROXY" && member == brand.Current().BrowsingAutoName))) {
 			nodes = append(nodes, autoGroupOption(member, p, grp.Now, proxies, freshDelays))
 			continue
 		}
@@ -720,7 +722,9 @@ func autoGroupOption(name string, item proxyItem, selected string, proxies map[s
 		Untested:   untested,
 	}
 	if name == AIAutoName {
-		opt.Type = "URLTest"
+		if !strings.EqualFold(item.Type, "Selector") {
+			opt.Type = "URLTest"
+		}
 		opt.Compliant = true
 		opt.Preferred = true
 	}

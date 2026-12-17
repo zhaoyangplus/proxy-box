@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/configurator"
 	"proxy-box/internal/core"
@@ -259,8 +260,15 @@ func (a *appRuntime) startCore(ctx context.Context, settings configstore.CoreSet
 	}
 
 	a.broadcastCore("download", "正在准备内核", 0, 0)
-	path, err := a.ensureBinary(runCtx, a.coreDir, a.candidateProxies(), func(downloaded, total int64) {
-		a.broadcastCore("download", "正在下载内核", downloaded, total)
+	var proxies []string
+	progress := "正在下载内核"
+	if brand.Stealth() {
+		progress = "正在离线验证内核"
+	} else {
+		proxies = a.candidateProxies()
+	}
+	path, err := a.ensureBinary(runCtx, a.coreDir, proxies, func(downloaded, total int64) {
+		a.broadcastCore("download", progress, downloaded, total)
 	})
 	if err != nil {
 		return core.Status{}, "", err

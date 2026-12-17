@@ -83,3 +83,13 @@ test("routing separates service state, live interception and selected exit", () 
   state.tun = {enabled:false,mode:"setcap",serviceKnown:true,ready:true};
   assert.match(T.pageHTML([],state), /网络权限已授予/);
 });
+
+test("app proxy-only remains a separate accessible policy with a fail-closed label", () => {
+  const app = { id: "editor", name: "Editor", exeName: "Editor.exe", matchMode: "name", policy: "proxy-only", enabled: true };
+  const html = T.pageHTML([], { apps: [app] });
+  assert.match(html, /data-v="proxy-only" role="radio" aria-checked="true" title="仅走代理（失败即拒绝）"/);
+  assert.match(html, /data-v="proxy" role="radio" aria-checked="false"/);
+  assert.deepEqual(T.routePayload(app, "proxy-only"), {
+    id: "editor", name: "Editor", exeName: "Editor.exe", appRoot: "", matchMode: "name", policy: "proxy-only", enabled: true
+  });
+});

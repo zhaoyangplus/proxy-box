@@ -42,7 +42,7 @@ func isolatePlatformCore(t *testing.T) string {
 	return dir
 }
 
-func TestImportBinary(t *testing.T) {
+func TestStandardImportBinary(t *testing.T) {
 	dir := t.TempDir()
 	srcName := "custom"
 	if runtime.GOOS == "windows" {
@@ -53,7 +53,7 @@ func TestImportBinary(t *testing.T) {
 	if err := os.WriteFile(exe, customBody, 0644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := ImportBinary(exe, dir)
+	got, err := importBinaryWithHash(exe, dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,10 +72,10 @@ func TestImportBinary(t *testing.T) {
 	if err := os.WriteFile(bad, []byte("not-pe"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ImportBinary(bad, dir); !errors.Is(err, ErrNoPE) {
+	if _, err := importBinaryWithHash(bad, dir, ""); !errors.Is(err, ErrNoPE) {
 		t.Fatalf("bad exe: %v", err)
 	}
-	if _, err := ImportBinary(bad+".txt", dir); err == nil {
+	if _, err := importBinaryWithHash(bad+".txt", dir, ""); err == nil {
 		t.Fatal("expected extension error")
 	}
 
@@ -86,7 +86,7 @@ func TestImportBinary(t *testing.T) {
 	fromZip := hostPayload("fromzip")
 	zipPath := filepath.Join(t.TempDir(), "core.zip")
 	writeZip(t, zipPath, map[string]string{zipEntry: string(fromZip)})
-	got, err = ImportBinary(zipPath, dir)
+	got, err = importBinaryWithHash(zipPath, dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestImportBinary(t *testing.T) {
 
 	badZip := filepath.Join(t.TempDir(), "bad.zip")
 	writeZip(t, badZip, map[string]string{BinaryFileName: "XX"})
-	if _, err := ImportBinary(badZip, dir); !errors.Is(err, ErrNoPE) {
+	if _, err := importBinaryWithHash(badZip, dir, ""); !errors.Is(err, ErrNoPE) {
 		t.Fatalf("bad zip: %v", err)
 	}
 	body, _ = os.ReadFile(got)
@@ -108,7 +108,7 @@ func TestImportBinary(t *testing.T) {
 	outside := t.TempDir()
 	slip := filepath.Join(t.TempDir(), "slip.zip")
 	writeZip(t, slip, map[string]string{"../../" + BinaryFileName: string(hostPayload("slip"))})
-	if _, err := ImportBinary(slip, dir); err != nil {
+	if _, err := importBinaryWithHash(slip, dir, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(outside, BinaryFileName)); !os.IsNotExist(err) {
@@ -139,7 +139,7 @@ func TestEnsureBinaryLookupOrder(t *testing.T) {
 	if err := os.WriteFile(appData, hostPayload("local"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := EnsureBinary(context.Background(), coreDir, []string{"http://127.0.0.1:1"}, func(int64, int64) { hits++ })
+	got, err := ensureStandardBinary(context.Background(), coreDir, []string{"http://127.0.0.1:1"}, func(int64, int64) { hits++ })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestEnsureBinaryLookupOrder(t *testing.T) {
 	if err := os.WriteFile(sibling, []byte("NO"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	got, err = EnsureBinary(context.Background(), coreDir, nil, nil)
+	got, err = ensureStandardBinary(context.Background(), coreDir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestEnsureBinaryLookupOrder(t *testing.T) {
 	if err := os.WriteFile(coreExe, []byte("NO"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	got, err = EnsureBinary(context.Background(), coreDir, nil, nil)
+	got, err = ensureStandardBinary(context.Background(), coreDir, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestEnsureBinaryCoreDirBeforeLocalAppData(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	got, err := EnsureBinary(ctx, coreDir, []string{"http://127.0.0.1:1"}, func(int64, int64) { hits++ })
+	got, err := ensureStandardBinary(ctx, coreDir, []string{"http://127.0.0.1:1"}, func(int64, int64) { hits++ })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestEnsureBinaryRejectsBadSHA(t *testing.T) {
 	isolatePlatformCore(t)
 	restoreAsset(t, direct.URL)
 	var n int64
-	_, err := EnsureBinary(context.Background(), dir, []string{proxy.URL}, func(got, _ int64) { n = got })
+	_, err := ensureStandardBinary(context.Background(), dir, []string{proxy.URL}, func(got, _ int64) { n = got })
 	if !errors.Is(err, ErrHashMismatch) {
 		t.Fatalf("err %v", err)
 	}
@@ -247,7 +247,7 @@ func TestEnsureBinaryRejectsBadSHA(t *testing.T) {
 		t.Fatalf("left %v", entries)
 	}
 
-	_, err = EnsureBinary(context.Background(), dir, []string{"http://127.0.0.1:1"}, func(got, _ int64) { n = got })
+	_, err = ensureStandardBinary(context.Background(), dir, []string{"http://127.0.0.1:1"}, func(got, _ int64) { n = got })
 	if !errors.Is(err, ErrHashMismatch) {
 		t.Fatalf("direct err %v", err)
 	}

@@ -4,6 +4,7 @@ package updater
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -24,11 +25,11 @@ func TestStealthCheckLatestNeverContactsGitHub(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	res, err := u.CheckLatest(ctx, "")
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, errUpdatesDisabled) || res != nil || u.LastCheck() != nil {
+		t.Fatalf("unsupported check must not claim the build is current: %+v, %v", res, err)
 	}
-	if res.HasUpdate {
-		t.Fatalf("stealth build reported an update: %+v", res)
+	if _, err := u.PrepareDownload(ctx, ""); !errors.Is(err, errUpdatesDisabled) {
+		t.Fatalf("unsupported download returned %v", err)
 	}
 	if hits.Load() != 0 {
 		t.Fatalf("stealth build contacted the update endpoint %d times", hits.Load())

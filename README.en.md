@@ -8,10 +8,10 @@
 
 [Download v3.0.3](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.3) · [Latest release](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux server](#linux-server) · [Quick start](#quick-start) · [FAQ](#faq) · [Report an issue](https://github.com/zhaoyangplus/proxy-box/issues)
 
-**The following features are available in the current source. The v3.0.3 downloads do not include them.**
+**Release branches** · Official releases come from `main`. The `feat/stealth-app` branch maintains optional privacy features separately. The v3.0.3 downloads do not include either feature below.
 
 - **[Proxy chaining](#proxy-chaining)** lets you combine 2–4 nodes into a route for an entire channel or for specific apps and websites.
-- **Limited noise reduction and stealth features** are available only in the optional `stealth` build. It disables core log files and in-app updates, and assigns random local ports on first launch. Check the assigned ports under Settings → Port allocation (设置 → 端口分配). These features do not guarantee anonymity.
+- **[Privacy mode](design/stealth-denoising-plan.md)** keeps the legacy `stealth` build tag and ships as Proxy Box Privacy. It embeds the official mihomo executable and verifies and installs it offline. Scheduled subscription refreshes, background Geo downloads, and automatic probes are off by default. Optional proxy-only rules reject matching traffic received by the proxy rather than falling back to a direct connection. This is not a system-wide kill switch and does not hide node IPs or SNI.
 
 ![Overview with two independent channels, live traffic and routing controls](docs/images/overview.png)
 
@@ -152,6 +152,10 @@ Choose four distinct available ports in 设置 → 端口分配. Applying change
 **What changes when I upgrade?**
 
 v3.0.3 keeps saved launch paths and moves per-app route choices to 智能分流. The previous automatic selection preference carries over to the dedicated channel. If subscriptions appear without nodes after upgrading an older macOS or Linux installation, refresh them. Reinstall the TUN service if it still points to the previous core directory.
+
+**Where can I see my subscription URL?**
+
+Subscription cards show only the protocol, host and port. Leave the URL blank when editing to keep the existing link. To encrypt local subscriptions and cached nodes, enable Subscription protection (订阅管理 → 订阅保护). With protection enabled, copying the full link to the system clipboard requires your password each time.
 
 **Where is my data stored?**
 

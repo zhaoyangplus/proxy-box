@@ -32,6 +32,8 @@ const (
 	errNoDigest = "该版本没有提供 SHA-256 摘要，已拒绝应用内更新。请前往 GitHub Releases 页面手动下载"
 )
 
+var errUpdatesDisabled = errors.New("此版本不支持应用内更新，请从原发布渠道手动更新")
+
 // GitHub release assets start on github.com or api.github.com and redirect to
 // release-assets.githubusercontent.com. Older assets still use objects.githubusercontent.com.
 var allowedGitHubHosts = map[string]struct{}{
@@ -186,17 +188,8 @@ func CleanupOldBinary() {
 // If proxyURL is provided, it tries through that proxy first and falls back to direct/env proxy on transport failure.
 func (u *Updater) CheckLatest(ctx context.Context, proxyURL string) (*CheckResult, error) {
 	if brand.Current().DisableUpdate {
-		res := &CheckResult{
-			CurrentVersion: u.CurrentVersion,
-			LatestVersion:  u.CurrentVersion,
-			HasUpdate:      false,
-			CheckedAt:      time.Now().Format("15:04:05"),
-		}
-		u.mu.Lock()
-		cp := *res
-		u.lastCheck = &cp
-		u.mu.Unlock()
-		return res, nil
+		// An unsupported check cannot establish that the installed build is current.
+		return nil, errUpdatesDisabled
 	}
 	apiBase := strings.TrimRight(u.APIBaseURL, "/")
 	if apiBase == "" {

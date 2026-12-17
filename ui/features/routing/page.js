@@ -157,6 +157,9 @@
         else if (tun.active) hint = "TUN 接管的匹配连接将走专属通道";
         else if (tun.activeKnown === false || tun.error) hint = "请在实时连接中确认实际出口";
         PB.toast("已设为专属 · " + hint, "info");
+      } else if (policy === "proxy-only") {
+        var pending = PB.state.core && PB.state.core.running === false;
+        PB.toast("已设为" + L.PROXY_ONLY_LABEL + (pending ? " · 启动内核后生效" : ""), "info");
       }
       return refreshApps(false);
     }).catch(function (err) {

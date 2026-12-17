@@ -2,6 +2,7 @@ package core
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -11,6 +12,29 @@ import (
 	"proxy-box/internal/clashscript"
 	"proxy-box/internal/mihomo"
 )
+
+const (
+	proxyOnlyGroupName   = "PB-PROXY-ONLY"
+	proxyOnlyExcludeType = "direct|dns|reject|rejectdrop|pass|passrule|compatible|rematch"
+)
+
+// ErrProxyOnlyRequiresRule is returned before a mode change can bypass protected routes.
+var ErrProxyOnlyRequiresRule = errors.New("启用「仅走代理（失败即拒绝）」规则时必须使用规则分流")
+
+// HasProxyOnlyRoutes reports whether a configured rule requires fail-closed routing.
+func (p ConfigParams) HasProxyOnlyRoutes() bool {
+	for _, route := range p.AppRoutes {
+		if route.Enabled && route.Policy == clashscript.PolicyProxyOnly {
+			return true
+		}
+	}
+	for _, route := range p.SiteRoutes {
+		if route.Enabled && route.Policy == clashscript.PolicyProxyOnly {
+			return true
+		}
+	}
+	return false
+}
 
 type nodePin struct{ node, provider string }
 
@@ -30,6 +54,8 @@ func policyTarget(policy, node, provider, chainID string, chains []clashscript.C
 		return DirectName
 	case "proxy":
 		return ProxyGroupName
+	case clashscript.PolicyProxyOnly:
+		return proxyOnlyGroupName
 	case "dedicated":
 		return mihomo.AIGroupName
 	case "node":
@@ -40,16 +66,24 @@ func policyTarget(policy, node, provider, chainID string, chains []clashscript.C
 	return ""
 }
 
-func customRouting(params ConfigParams) ([]string, []nodePin, error) {
-	var rules []string
-	var pins []nodePin
+type customRules struct {
+	protected, ordinary []string
+	pins                []nodePin
+}
+
+func customRouting(params ConfigParams) (customRules, error) {
+	var rules customRules
 	seen := map[nodePin]bool{}
-	add := func(rule, node, provider string) {
-		rules = append(rules, rule)
+	add := func(rule, policy, node, provider string) {
+		if policy == clashscript.PolicyProxyOnly {
+			rules.protected = append(rules.protected, rule)
+			return
+		}
+		rules.ordinary = append(rules.ordinary, rule)
 		pin := nodePin{node, provider}
-		if node != "" && !seen[pin] {
+		if policy == "node" && !seen[pin] {
 			seen[pin] = true
-			pins = append(pins, pin)
+			rules.pins = append(rules.pins, pin)
 		}
 	}
 	for _, app := range params.AppRoutes {
@@ -57,9 +91,11 @@ func customRouting(params ConfigParams) ([]string, []nodePin, error) {
 			continue
 		}
 		if rule, ok := appRouteRule(app, params.Chains); ok {
-			add(rule, app.Node, app.Provider)
+			add(rule, app.Policy, app.Node, app.Provider)
+		} else if app.Policy == clashscript.PolicyProxyOnly {
+			return customRules{}, errors.New("仅走代理需要有效的进程名或应用目录")
 		} else if app.Policy == "node" || app.Policy == "chain" {
-			return nil, nil, fmt.Errorf("无效的应用节点绑定")
+			return customRules{}, fmt.Errorf("无效的应用节点绑定")
 		}
 	}
 	sites := make([]clashscript.SiteRoute, 0, len(params.SiteRoutes))
@@ -68,7 +104,7 @@ func customRouting(params ConfigParams) ([]string, []nodePin, error) {
 			continue
 		}
 		if err := site.Normalize(); err != nil {
-			return nil, nil, err
+			return customRules{}, err
 		}
 		sites = append(sites, site)
 	}
@@ -83,15 +119,15 @@ func customRouting(params ConfigParams) ([]string, []nodePin, error) {
 	for _, site := range sites {
 		target := policyTarget(site.Policy, site.Node, site.Provider, site.ChainID, params.Chains)
 		if target == "" {
-			return nil, nil, fmt.Errorf("无效的网站节点绑定")
+			return customRules{}, fmt.Errorf("无效的网站节点绑定")
 		}
 		kind := "DOMAIN"
 		if site.MatchMode == "suffix" {
 			kind = "DOMAIN-SUFFIX"
 		}
-		add(kind+","+site.Domain+","+target, site.Node, site.Provider)
+		add(kind+","+site.Domain+","+target, site.Policy, site.Node, site.Provider)
 	}
-	return rules, pins, nil
+	return rules, nil
 }
 
 // Provider nodes cannot be referenced as static proxies. A singleton

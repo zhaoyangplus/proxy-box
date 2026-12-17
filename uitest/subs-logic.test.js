@@ -114,6 +114,18 @@ test("subscription url accepts only http and https with a host", function () {
   assert.equal(S.validSubURL(""), false);
 });
 
+test("cards and edit forms do not embed link credentials and blank edits preserve the URL", function () {
+  const sub = { id: "s", name: "A", enabled: true, url: "https://alice:private@example.org/key?token=secret" };
+  const card = S.cardHTML(sub, NOW, {});
+  const form = S.formHTML(sub);
+  assert.ok(card.includes("https://example.org/••••"));
+  assert.match(form, /留空保留原链接/);
+  assert.doesNotMatch(card + form, /alice|private|\/key|secret/);
+  assert.equal(S.diffSub(sub, { name: "A", url: "" }), null);
+  assert.deepEqual(S.diffSub(sub, { name: "B", url: "" }), { id: "s", name: "B" });
+  assert.deepEqual(S.diffSub(sub, { name: "A", url: "https://example.org/new" }), { id: "s", url: "https://example.org/new" });
+});
+
 test("subscription html escapes hostile names, urls, and errors", function () {
   const url = "https://evil.example/<img src=x onerror=alert(1)>";
   const html = S.pageHTML([

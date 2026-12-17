@@ -41,10 +41,9 @@ func OfficialFor(goos string) Profile {
 	return Profile{
 		AppName:               ProductName,
 		HostBinaryName:        hostBin,
-		HostProcessTitle:      "",
 		CoreBinaryName:        coreBin,
-		CoreCommName:          "mihomo",
 		CoreLogName:           CoreLogName,
+		CorePIDFileName:       "mihomo.pid",
 		ConfigDirName:         ".proxy-box",
 		HomeEnvVar:            "PROXYBOX_HOME",
 		DataDirName:           ProductID,
@@ -75,7 +74,12 @@ func OfficialFor(goos string) Profile {
 		HopPrefix:             "PB-HOP-",
 		SrcPrefix:             "PB-SRC-",
 		PinPrefix:             "PB-PIN-",
-		AutoRelocate:          false,
-		RelocateSubdir:        "",
+		ConfigBackupSuffix:    ".proxy-box.bak",
+		SysProxyBackupName:    "sysproxy-backup.json",
+		EnvBlockStart:         "# >>> proxy-box managed env >>>",
+		EnvBlockEnd:           "# <<< proxy-box managed env <<<",
+		DisableGeoAutoUpdate:  false,
+		SilentLogs:            false,
+		RandomServerPort:      false,
 	}
 }

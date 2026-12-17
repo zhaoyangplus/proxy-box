@@ -16,7 +16,8 @@ import (
 	"proxy-box/internal/brand"
 )
 
-const mihomoPidFile = "mihomo.pid"
+// corePIDFile lives in the active profile's core directory.
+func corePIDFile() string { return brand.Current().CorePIDFileName }
 
 func commandHidden(ctx context.Context, name string, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, name, args...)
@@ -61,7 +62,7 @@ func cleanupRun(r *running) {
 		}
 	}
 	if r.workDir != "" {
-		_ = os.Remove(filepath.Join(r.workDir, mihomoPidFile))
+		_ = os.Remove(filepath.Join(r.workDir, corePIDFile()))
 	}
 	closeRunLog(r)
 }
@@ -75,11 +76,11 @@ func processAlive(pid int) bool {
 
 func writeMihomoPid(dir string, pid int) error {
 	body := fmt.Sprintf("%d %d\n", pid, time.Now().Unix())
-	return os.WriteFile(filepath.Join(dir, mihomoPidFile), []byte(body), 0644)
+	return os.WriteFile(filepath.Join(dir, corePIDFile()), []byte(body), 0644)
 }
 
 func reapStaleMihomo(dir string) {
-	path := filepath.Join(dir, mihomoPidFile)
+	path := filepath.Join(dir, corePIDFile())
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return

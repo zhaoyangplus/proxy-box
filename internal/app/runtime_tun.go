@@ -2,7 +2,11 @@ package app
 
 import (
 	"context"
+	"path/filepath"
+	"runtime"
+	"time"
 
+	"proxy-box/internal/brand"
 	"proxy-box/internal/core"
 	"proxy-box/internal/tunservice"
 )
@@ -10,8 +14,35 @@ import (
 func wireTun(a *appRuntime, mgr *core.Manager) {
 	mgr.SetTunController(coreDirTun{dir: a.coreDir})
 	a.tunReady = func() bool { return tunservice.Ready(a.coreDir) }
-	a.installTun = func() error { return tunservice.Install(a.coreDir) }
+	a.installTun = func() error { return installTunWithOfflineCore(a.coreDir) }
 	a.uninstallTun = func() error { return tunservice.Uninstall(a.coreDir) }
+}
+
+func installTunWithOfflineCore(dir string) error {
+	if runtime.GOOS == "linux" && brand.Stealth() {
+		plan, err := tunservice.InstallPlan(dir)
+		if err != nil {
+			return err
+		}
+		if plan == "setcap" {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			path, err := core.EnsureBinary(ctx, dir, nil, nil)
+			if err != nil {
+				return err
+			}
+			cached, err := filepath.Abs(filepath.Join(dir, core.BinaryFileName))
+			if err != nil {
+				return err
+			}
+			if path != cached {
+				// No capability changes to files next to the host, even when a
+				// source build uses a valid sidecar for an unprivileged run.
+				return core.ErrPrivacyCoreUnavailable
+			}
+		}
+	}
+	return tunservice.Install(dir)
 }
 
 type coreDirTun struct {

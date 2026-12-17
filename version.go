@@ -1,19 +1,15 @@
 package main
 
 import (
-	_ "embed"
 	"regexp"
 	"strings"
 )
 
-//go:embed VERSION
-var embeddedVersion string
-
 // appVersion stays empty unless the linker sets it with -X main.appVersion=...
-// init loads VERSION when the linker value is empty.
+// init loads the active build profile's version when the linker value is empty.
 var appVersion = ""
 
-var versionPattern = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+var versionPattern = regexp.MustCompile(`^v\d+\.\d+\.\d+(\.\d+)?$`)
 
 const fallbackVersion = "v0.0.0"
 

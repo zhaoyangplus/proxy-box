@@ -5,12 +5,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"proxy-box/internal/brand"
 )
 
-// resolveMihomo prefers the binary shipped beside Proxy Box, then coreDir.
+// Only the standard profile may use a sibling executable for TUN setup.
 func resolveMihomo(coreDir, exe string) string {
 	name := BinaryName()
-	if strings.TrimSpace(exe) != "" {
+	if !brand.Stealth() && strings.TrimSpace(exe) != "" {
 		beside := filepath.Join(filepath.Dir(exe), name)
 		if isFile(beside) {
 			return beside

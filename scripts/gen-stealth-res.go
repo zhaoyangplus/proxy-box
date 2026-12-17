@@ -1,9 +1,9 @@
 //go:build ignore
 
-// Command gen-stealth-res writes neutral Windows PE resource objects (icon, manifest and
-// version info) for the stealth build profile. Run from the repository root:
+// Command gen-stealth-res writes Windows PE resource objects (icon, manifest and
+// version info) for Proxy Box Privacy. Run from the repository root:
 //
-//	go run ./scripts/gen-stealth-res.go -exe MicrosoftEdgeUpdate.exe -out .
+//	go run ./scripts/gen-stealth-res.go -version 3.0.3 -out staging
 //
 // It overwrites rsrc_windows_amd64.syso and rsrc_windows_arm64.syso in -out, so the caller
 // is responsible for backing up and restoring the official resources.
@@ -15,14 +15,14 @@ import (
 	"flag"
 	"fmt"
 	"image"
-	"image/color"
 	"image/png"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf16"
+
+	"proxy-box/internal/brandicon"
 )
 
 const manifestTemplate = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -54,10 +54,10 @@ const manifestTemplate = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 
 func main() {
 	outDir := flag.String("out", ".", "output directory for the .syso files")
-	exe := flag.String("exe", "MicrosoftEdgeUpdate.exe", "executable file name (OriginalFilename)")
-	product := flag.String("product", "Microsoft Edge Update", "ProductName and FileDescription")
-	company := flag.String("company", "Microsoft Corporation", "CompanyName")
-	version := flag.String("version", "10.0.19041.1", "four-part file/product version")
+	exe := flag.String("exe", "ProxyBox-Privacy.exe", "executable file name (OriginalFilename)")
+	product := flag.String("product", "Proxy Box Privacy", "ProductName and FileDescription")
+	company := flag.String("company", "Proxy Box", "CompanyName")
+	version := flag.String("version", "", "required file/product version without the v prefix")
 	flag.Parse()
 
 	ver, err := parseVersion(*version)
@@ -70,7 +70,7 @@ func main() {
 
 	icons := make([][]byte, 0, 7)
 	for _, size := range []int{16, 24, 32, 48, 64, 128, 256} {
-		blob, err := pngBytes(drawIcon(size))
+		blob, err := pngBytes(brandicon.DrawNeutral(size))
 		if err != nil {
 			fatal(err)
 		}
@@ -116,70 +116,6 @@ func parseVersion(raw string) ([4]uint16, error) {
 		out[i] = uint16(n)
 	}
 	return out, nil
-}
-
-// drawIcon paints a generic network glyph: a plain blue disc with three connected nodes.
-func drawIcon(size int) image.Image {
-	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	c := float64(size)
-	center := c / 2
-	bg := color.NRGBA{R: 0x2f, G: 0x6b, B: 0xd8, A: 0xff}
-	fg := color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
-	radius := c * 0.46
-	thickness := math.Max(c*0.07, 1.2)
-	nodeR := math.Max(c*0.085, 1.5)
-	nodes := [][2]float64{
-		{center, c * 0.28},
-		{c * 0.30, c * 0.68},
-		{c * 0.70, c * 0.68},
-	}
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			px, py := float64(x)+0.5, float64(y)+0.5
-			dx, dy := px-center, py-center
-			if dx*dx+dy*dy > radius*radius {
-				continue
-			}
-			paint := fg
-			if !onNetwork(px, py, nodes, nodeR, thickness) {
-				paint = bg
-			}
-			img.SetNRGBA(x, y, paint)
-		}
-	}
-	return img
-}
-
-func onNetwork(px, py float64, nodes [][2]float64, nodeR, thickness float64) bool {
-	for _, n := range nodes {
-		if math.Hypot(px-n[0], py-n[1]) <= nodeR {
-			return true
-		}
-	}
-	for i := 0; i < len(nodes); i++ {
-		for j := i + 1; j < len(nodes); j++ {
-			if distToSegment(px, py, nodes[i], nodes[j]) <= thickness/2 {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func distToSegment(px, py float64, a, b [2]float64) float64 {
-	abx, aby := b[0]-a[0], b[1]-a[1]
-	apx, apy := px-a[0], py-a[1]
-	den := abx*abx + aby*aby
-	if den == 0 {
-		return math.Hypot(apx, apy)
-	}
-	t := (apx*abx + apy*aby) / den
-	if t < 0 {
-		t = 0
-	} else if t > 1 {
-		t = 1
-	}
-	return math.Hypot(px-(a[0]+t*abx), py-(a[1]+t*aby))
 }
 
 func pngBytes(img image.Image) ([]byte, error) {

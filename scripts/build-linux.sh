@@ -1,102 +1,38 @@
 #!/bin/sh
 # PROXYBOX_DIST overrides the output directory. Default: <repo>/dist
+# STEALTH=1 selects the Privacy edition.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$root"
 
-if [ "$#" -eq 0 ]; then
-  arches="amd64 arm64"
-else
-  arches=$*
-fi
+[ "$#" -ne 0 ] || set -- amd64 arm64
 
-version=$(tr -d '[:space:]' < "$root/VERSION")
-rest=${version#v}
-if [ "$rest" = "$version" ]; then
-  echo "VERSION must look like vMAJOR.MINOR.PATCH" >&2
+privacy=${STEALTH:-0}
+if [ "${STEALTH_GARBLE:-0}" = "1" ] || { [ "$privacy" = "1" ] && [ -n "${GARBLE_BIN:-}" ]; }; then
+  echo "STEALTH_GARBLE and GARBLE_BIN are no longer supported; use the standard Go builder." >&2
   exit 1
 fi
-old_ifs=$IFS
-IFS=.
-set -- $rest
-IFS=$old_ifs
-if [ "$#" -ne 3 ]; then
-  echo "VERSION must look like vMAJOR.MINOR.PATCH" >&2
+if [ "$privacy" = "1" ] && [ -n "${STEALTH_VERSION:-}" ]; then
+  echo "STEALTH_VERSION is no longer supported; the Privacy build version comes from PRIVACY_VERSION." >&2
   exit 1
 fi
-case $1$2$3 in
-  *[!0-9]*)
-    echo "VERSION must look like vMAJOR.MINOR.PATCH" >&2
-    exit 1
-    ;;
-esac
-if [ -z "$1" ] || [ -z "$2" ] || [ -z "$3" ]; then
-  echo "VERSION must look like vMAJOR.MINOR.PATCH" >&2
-  exit 1
+version_file=VERSION
+version_pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
+if [ "$privacy" = "1" ]; then
+  version_file=PRIVACY_VERSION
+  version_pattern='^v[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'
 fi
-
-dist=${PROXYBOX_DIST:-$root/dist}
-mkdir -p "$dist"
-
-if [ "${STEALTH:-0}" = "1" ]; then
-  stealth_version=${STEALTH_VERSION:-10.0.19041.1}
-  brandinfo=$(go run -tags stealth ./scripts/brandinfo linux)
-  host=$(printf '%s\n' "$brandinfo" | sed -n 's/^host=//p')
-  core_name=$(printf '%s\n' "$brandinfo" | sed -n 's/^core=//p')
-  if [ -z "$host" ] || [ -z "$core_name" ]; then
-    echo "brandinfo did not return host and core names" >&2
-    exit 1
-  fi
-  for arch in $arches; do
-    case $arch in
-      amd64|arm64) ;;
-      *)
-        echo "unsupported arch: $arch" >&2
-        exit 1
-        ;;
-    esac
-    stage=$(mktemp -d)
-    pack=$stage/$host-linux-$arch
-    mkdir -p "$pack"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -buildvcs=false \
-      -tags "webonly stealth" \
-      -ldflags "-s -w -buildid= -X main.appVersion=${stealth_version}" \
-      -o "$pack/$host" .
-    chmod 755 "$pack/$host"
-    go run ./scripts/strip-buildinfo.go "$pack/$host" >/dev/null
-    mihomo_src=""
-    if [ "$arch" = "amd64" ] && [ -n "${PROXYBOX_MIHOMO_AMD64:-}" ] && [ -f "${PROXYBOX_MIHOMO_AMD64}" ]; then
-      mihomo_src=$PROXYBOX_MIHOMO_AMD64
-    elif [ "$arch" = "arm64" ] && [ -n "${PROXYBOX_MIHOMO_ARM64:-}" ] && [ -f "${PROXYBOX_MIHOMO_ARM64}" ]; then
-      mihomo_src=$PROXYBOX_MIHOMO_ARM64
-    elif [ -f "$dist/mihomo-linux-$arch" ]; then
-      mihomo_src=$dist/mihomo-linux-$arch
-    elif [ -f "$root/dist/mihomo-linux-$arch" ]; then
-      mihomo_src=$root/dist/mihomo-linux-$arch
-    elif [ -n "${PROXYBOX_MIHOMO:-}" ] && [ -f "${PROXYBOX_MIHOMO}" ]; then
-      mihomo_src=$PROXYBOX_MIHOMO
-    elif [ -f "$root/dist/mihomo" ]; then
-      mihomo_src=$root/dist/mihomo
-    fi
-    if [ -n "$mihomo_src" ]; then
-      cp "$mihomo_src" "$pack/$core_name"
-      chmod 755 "$pack/$core_name"
-    fi
-    archive=$dist/$host-linux-$arch.tar.gz
-    rm -f "$archive"
-    tar -C "$stage" -czf "$archive" "$host-linux-$arch"
-    rm -rf "$stage"
-    hash_file "$archive"
-  done
-  exit 0
+version=$(tr -d '\r\n' < "$root/$version_file")
+if ! printf '%s\n' "$version" | LC_ALL=C grep -Eq "$version_pattern"; then
+  echo "Invalid build version in $version_file" >&2
+  exit 1
 fi
 if [ "$(uname -s)" != "Linux" ]; then
-  echo "Linux native build needs a Linux host with WebKitGTK, GTK 3, and libdbus." >&2
-  echo "On this host, build the browser fallback instead: CGO_ENABLED=0 go build -tags webonly ." >&2
+  echo "Linux desktop packages must be assembled on Linux (or WSL with a Linux output directory) to preserve executable modes." >&2
+  echo "For cross-platform Linux server packaging, use scripts/build-server.go." >&2
   exit 1
 fi
-export CGO_ENABLED=1
 
 hash_file() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -106,7 +42,23 @@ hash_file() {
   fi
 }
 
-build_arch() {
+host=ProxyBox
+core_name=mihomo
+if [ "$privacy" = "1" ]; then
+  brandinfo=$(go run -tags stealth ./scripts/brandinfo linux)
+  host=$(printf '%s\n' "$brandinfo" | sed -n 's/^host=//p')
+  core_name=$(printf '%s\n' "$brandinfo" | sed -n 's/^core=//p')
+  if [ "$host" != "ProxyBox-Privacy" ] || [ "$core_name" != "mihomo" ]; then
+    echo "Unexpected Privacy identifiers in brandinfo for Linux" >&2
+    exit 1
+  fi
+fi
+
+dist=${PROXYBOX_DIST:-$root/dist}
+mkdir -p "$dist"
+dist=$(CDPATH= cd -- "$dist" && pwd)
+
+build_arch() (
   arch=$1
   case $arch in
     amd64|arm64) ;;
@@ -115,11 +67,6 @@ build_arch() {
       exit 1
       ;;
   esac
-  stage=$(mktemp -d)
-  pack=$stage/ProxyBox-linux-$arch
-  mkdir -p "$pack"
-  CGO_ENABLED=1 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags "-s -w -X main.appVersion=${version}" -o "$pack/ProxyBox" .
-  chmod 755 "$pack/ProxyBox"
   mihomo_src=""
   if [ "$arch" = "amd64" ] && [ -n "${PROXYBOX_MIHOMO_AMD64:-}" ] && [ -f "${PROXYBOX_MIHOMO_AMD64}" ]; then
     mihomo_src=$PROXYBOX_MIHOMO_AMD64
@@ -136,15 +83,38 @@ build_arch() {
   elif [ -f "$root/mihomo" ]; then
     mihomo_src=$root/mihomo
   fi
-  if [ -n "$mihomo_src" ]; then
-    cp "$mihomo_src" "$pack/mihomo"
-    chmod 755 "$pack/mihomo"
-    if [ -f "$root/assets/MIHOMO_NOTICE.txt" ]; then
-      cp "$root/assets/MIHOMO_NOTICE.txt" "$pack/MIHOMO_NOTICE.txt"
-    fi
+  if [ "$privacy" = "1" ] && [ -z "$mihomo_src" ]; then
+    echo "Privacy package requires the official mihomo for linux/$arch." >&2
+    echo "Run: go run ./scripts/fetch-mihomo.go linux $arch \"$dist/mihomo-linux-$arch\"" >&2
+    exit 1
   fi
-  cp "$root/assets/icon-256.png" "$pack/proxy-box.png"
-  cat > "$pack/proxy-box.desktop" <<'EOF'
+
+  stage=$(mktemp -d "$dist/.proxybox-linux-XXXXXX")
+  trap 'rm -rf "$stage"' 0
+  name=$host-linux-$arch
+  pack=$stage/$name
+  mkdir -p "$pack"
+  if [ "$privacy" != "1" ] && [ -n "$mihomo_src" ]; then
+    cp "$mihomo_src" "$pack/$core_name"
+    chmod 755 "$pack/$core_name"
+    go run ./scripts/verify-core.go linux "$arch" "$pack/$core_name"
+    cp "$root/assets/MIHOMO_NOTICE.txt" "$pack/MIHOMO_NOTICE.txt"
+  fi
+  if [ "$privacy" = "1" ]; then
+    go run ./scripts/embed-mihomo.go build linux "$arch" "$mihomo_src" "$pack/$host" \
+      "-s -w -X main.appVersion=${version}"
+    cp "$root/assets/MIHOMO_NOTICE.txt" "$root/assets/MIHOMO_LICENSE.txt" "$pack/"
+    cat > "$pack/INSTALL.txt" <<'EOF'
+安装 Proxy Box Privacy（Linux）
+
+1. 解压本压缩包。主程序内置官方 mihomo，启动时会离线校验并准备内核，无需另行下载。
+2. 运行 ./ProxyBox-Privacy。此构建使用本机浏览器界面，无需 GTK 或 WebKitGTK。
+EOF
+  else
+    CGO_ENABLED=1 GOOS=linux GOARCH="$arch" go build -trimpath \
+      -ldflags "-s -w -X main.appVersion=${version}" -o "$pack/$host" .
+    cp "$root/assets/icon-256.png" "$pack/proxy-box.png"
+    cat > "$pack/proxy-box.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Version=1.0
@@ -156,7 +126,7 @@ Terminal=false
 Categories=Network;
 StartupNotify=true
 EOF
-  cat > "$pack/INSTALL.txt" <<'EOF'
+    cat > "$pack/INSTALL.txt" <<'EOF'
 安装 Proxy Box（Linux）
 
 1. 解压本压缩包。
@@ -164,17 +134,22 @@ EOF
    Ubuntu 24.04 安装运行库：sudo apt-get install libwebkit2gtk-4.1-0 libgtk-3-0
 3. chmod 755 ProxyBox
 4. 运行 ./ProxyBox
-5. 没有 WebKitGTK 时，用浏览器界面：./ProxyBox --web
+5. 如果希望使用浏览器而非原生窗口：./ProxyBox --web
 6. 可选：把 proxy-box.desktop 和 proxy-box.png 放在同一目录，复制 desktop 文件到 ~/.local/share/applications/。
    把 Exec 改成 ProxyBox 的绝对路径，把 Icon 改成 proxy-box.png 的绝对路径。
 EOF
-  archive=$dist/ProxyBox-linux-$arch.tar.gz
-  rm -f "$archive"
-  tar -C "$stage" -czf "$archive" "ProxyBox-linux-$arch"
-  rm -rf "$stage"
+  fi
+  chmod 755 "$pack/$host"
+  if [ ! -x "$pack/$host" ] || { [ "$privacy" != "1" ] && [ -n "$mihomo_src" ] && [ ! -x "$pack/$core_name" ]; }; then
+    echo "Output filesystem cannot preserve executable permissions; choose a Linux directory for PROXYBOX_DIST." >&2
+    exit 1
+  fi
+  archive=$dist/$name.tar.gz
+  tar -C "$stage" -czf "$stage/$name.tar.gz" "$name"
+  mv -f "$stage/$name.tar.gz" "$archive"
   hash_file "$archive"
-}
+)
 
-for arch in $arches; do
+for arch do
   build_arch "$arch"
 done

@@ -2,11 +2,45 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
 
 globalThis.PBUtil = require("../ui/shared/util.js");
 const U = require("../ui/features/update/logic.js");
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
+
+test("unsupported builds show version information instead of a false update result", async function () {
+  let sheet;
+  const PB = {
+    state: { version: "v1.0.0", platform: { capabilities: { selfUpdate: false } } },
+    on() {},
+    api() { assert.fail("unsupported update request"); },
+    openSheet(options) { sheet = options; }
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve("../ui/features/update/dialog.js"), "utf8"), {
+    PB, PBUpdate: U, PBUtil: globalThis.PBUtil
+  });
+  PB.openUpdate();
+  assert.match(sheet.sub, /v1\.0\.0/);
+  assert.match(sheet.body, /不支持应用内更新/);
+  assert.doesNotMatch(sheet.body, /最新版本/);
+  assert.equal(sheet.onMount, undefined);
+
+  PB.state.platform = null;
+  sheet = null;
+  PB.refreshVersion = async function () {};
+  let message;
+  PB.toast = function (text) { message = text; };
+  await PB.openUpdate();
+  assert.match(message, /无法读取版本信息/);
+  assert.equal(sheet, null);
+  PB.refreshVersion = async function () { PB.state.platform = { capabilities: { selfUpdate: true } }; };
+  PB.ic = function () { return ""; };
+  await PB.openUpdate();
+  assert.equal(sheet.title, "软件更新");
+  assert.equal(typeof sheet.onMount, "function");
+});
 
 test("update sheet maps check results, progress, and errors", function () {
   assert.equal(U.loading().kind, "loading");

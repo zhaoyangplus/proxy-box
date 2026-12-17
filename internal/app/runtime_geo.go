@@ -90,6 +90,9 @@ func (a *appRuntime) kickGeoDownload() {
 	if a == nil || a.core == nil || !a.core.Status().Running {
 		return
 	}
+	if !backgroundNetworkPermissions().GeoDownload {
+		return
+	}
 	settings, err := configstore.LoadCoreSettings()
 	if err != nil || !settings.BypassCN || core.GeoFilesReady(a.coreDir) {
 		return

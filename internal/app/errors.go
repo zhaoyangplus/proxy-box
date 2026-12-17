@@ -24,6 +24,12 @@ func publicErr(err error) string {
 		return "内核已在运行"
 	case errors.Is(err, core.ErrNotRunning):
 		return "内核未运行"
+	case errors.Is(err, core.ErrPrivacyCoreUnavailable):
+		return "没有可验证的官方内核；隐私版不会联网下载。请使用带内置内核的成品，或离线导入与清单匹配的官方内核"
+	case errors.Is(err, core.ErrEmbeddedBinaryManaged):
+		return "此隐私包使用固定版本的内置内核，不接受手动替换"
+	case errors.Is(err, core.ErrEmbeddedBinaryInstall):
+		return "离线准备内置内核失败，请检查本地目录写入权限和空间，或重新获取可信成品"
 	case errors.Is(err, core.ErrHashMismatch):
 		return "内核校验失败"
 	case errors.Is(err, core.ErrNoPE):
@@ -107,8 +113,8 @@ func startFailure(err error) string {
 	if errors.Is(err, context.Canceled) {
 		return "已取消启动内核"
 	}
-	if errors.Is(err, configstore.ErrSubscriptionsLocked) {
-		return err.Error()
+	if errors.Is(err, configstore.ErrSubscriptionsLocked) || errors.Is(err, core.ErrPrivacyCoreUnavailable) || errors.Is(err, core.ErrEmbeddedBinaryInstall) {
+		return publicErr(err)
 	}
 	msg := publicErr(err)
 	if strings.Contains(msg, "端口") {

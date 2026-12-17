@@ -182,7 +182,7 @@
           fn: function (btn, card) {
             var current = editing ? (subById(sub.id) || sub) : null;
             var draft = readForm(card, current);
-            if (!(editing && current.protected && !draft.url) && !L.validSubURL(draft.url)) {
+            if ((!editing || draft.url) && !L.validSubURL(draft.url)) {
               markInvalid(card, card.querySelector("#fUrl"), card.querySelector("#eUrl"), "请输入以 http:// 或 https:// 开头的有效链接");
               return false;
             }

@@ -65,12 +65,19 @@ func (a *appRuntime) handleAppsDiscover(rw http.ResponseWriter, r *http.Request)
 }
 
 func (a *appRuntime) handleAppRoutes(rw http.ResponseWriter, r *http.Request) {
-	var req configstore.AppRouteRule
+	var body struct {
+		configstore.AppRouteRule
+		Enabled *bool `json:"enabled"`
+	}
 	if r.Body != nil {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && r.ContentLength != 0 {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && r.ContentLength != 0 {
 			writeUserErr(rw, err)
 			return
 		}
+	}
+	req := body.AppRouteRule
+	if body.Enabled != nil {
+		req.Enabled = *body.Enabled
 	}
 	req.ID = strings.ToLower(strings.TrimSpace(req.ID))
 	req.Policy = strings.ToLower(strings.TrimSpace(req.Policy))
@@ -137,7 +144,10 @@ func (a *appRuntime) handleAppRoutes(rw http.ResponseWriter, r *http.Request) {
 					cur.ChainID = req.ChainID
 					cur.Node, cur.Provider = req.Node, req.Provider
 				}
-				cur.Enabled = req.Enabled
+				// Editing other fields must not implicitly disable a protected rule.
+				if body.Enabled != nil || cur.Policy != clashscript.PolicyProxyOnly {
+					cur.Enabled = req.Enabled
+				}
 				next = append(next, cur)
 				replaced = true
 				continue
@@ -157,10 +167,16 @@ func (a *appRuntime) handleAppRoutes(rw http.ResponseWriter, r *http.Request) {
 			req.Enabled = true
 			next = append(next, req)
 		}
-		if len(configstore.NormalizeAppRoutes(next)) != len(next) {
+		normalized := configstore.NormalizeAppRoutes(next)
+		if len(normalized) != len(next) {
 			return errors.New("应用分流规则无效")
 		}
-		cfg.AppRoutes = next
+		for _, rule := range normalized {
+			if rule.Enabled && rule.Policy == clashscript.PolicyProxyOnly && rule.ExeName == "" && (rule.MatchMode != "dir" || rule.AppRoot == "") {
+				return errors.New("仅走代理需要有效的进程名或应用目录")
+			}
+		}
+		cfg.AppRoutes = normalized
 		return nil
 	})
 	if err != nil {

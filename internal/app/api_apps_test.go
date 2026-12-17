@@ -60,6 +60,30 @@ func TestAppRoutesAndTunAPI(t *testing.T) {
 	}
 }
 
+func TestProxyOnlyAppPartialEnableCannotBypassModeCheck(t *testing.T) {
+	useTempConfig(t)
+	fc := &fakeCore{running: true, mode: core.ModeRule}
+	a := &appRuntime{core: fc}
+	for _, body := range []string{
+		`{"id":"edit","exeName":"Editor.exe","matchMode":"name","policy":"proxy-only","enabled":true}`,
+		`{"id":"edit","enabled":false}`,
+	} {
+		if rec := postJSON(a.handleAppRoutes, body); rec.Code != 200 {
+			t.Fatal(rec.Body.String())
+		}
+	}
+	if rec := postJSON(a.handleCoreMode, `{"mode":"direct"}`); rec.Code != 200 {
+		t.Fatal(rec.Body.String())
+	}
+	reloads := fc.reloads
+	if rec := postJSON(a.handleAppRoutes, `{"id":"edit","enabled":true}`); rec.Code == 200 || !strings.Contains(rec.Body.String(), core.ErrProxyOnlyRequiresRule.Error()) {
+		t.Fatalf("partial update enabled protected app in direct: %d %s", rec.Code, rec.Body.String())
+	}
+	if cfg := mustAppConfig(t); cfg.AppRoutes[0].Enabled || fc.reloads != reloads {
+		t.Fatalf("rejected partial update changed protection: %+v", cfg.AppRoutes)
+	}
+}
+
 func TestLegacySharedFolderUsesNameOnly(t *testing.T) {
 	got := configstore.NormalizeAppRoutes([]configstore.AppRouteRule{
 		{ID: "legacy", MatchMode: "dir", AppRoot: `C:\Users\review`, ExeName: "Editor.exe", Policy: "dedicated", Enabled: true},

@@ -110,6 +110,30 @@ func TestRenderEnabledAppRules(t *testing.T) {
 	}
 }
 
+func TestRenderIncludesActualHostNameWithoutChangingOtherRules(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{name: "ProxyBox-Privacy-windows-amd64.exe", want: true},
+		{name: "name,with-comma.exe", want: false},
+	} {
+		raw, err := Render(ConfigParams{HostProcessName: tc.name}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := parseDoc(t, raw)
+		wantRule := "PROCESS-NAME," + tc.name + "," + mihomo.AIGroupName
+		if got := contains(doc.Rules, wantRule); got != tc.want {
+			t.Errorf("host rule %q present: %t, want %t", wantRule, got, tc.want)
+		}
+		defaultName := clashscript.OwnProcess(runtime.GOOS, runtime.GOARCH)
+		if !contains(doc.Rules, "PROCESS-NAME,"+defaultName+","+mihomo.AIGroupName) {
+			t.Fatal("missing default process rule")
+		}
+	}
+}
+
 func TestRenderTUNDNSModeAndSelectionPersistence(t *testing.T) {
 	storeSelected := false
 	cases := []struct {
@@ -264,10 +288,17 @@ func assertRendered(t *testing.T, raw string, params ConfigParams, providers []P
 	if len(doc.ProxyGroups) != 5 {
 		t.Fatalf("groups %d", len(doc.ProxyGroups))
 	}
-	if doc.ProxyGroups[1].Name != BrowsingAutoName || doc.ProxyGroups[1].Type != "url-test" {
+	autoType, autoURL := "url-test", healthURL
+	if brand.Stealth() {
+		autoType, autoURL = "select", ""
+		if strings.Contains(raw, "    interval:") || strings.Contains(raw, "    url:") || strings.Contains(raw, "health-check:") {
+			t.Fatal("privacy config enabled built-in probes")
+		}
+	}
+	if doc.ProxyGroups[1].Name != BrowsingAutoName || doc.ProxyGroups[1].Type != autoType || doc.ProxyGroups[1].URL != autoURL {
 		t.Fatalf("auto %+v", doc.ProxyGroups[1])
 	}
-	if doc.ProxyGroups[2].Name != mihomo.AIGroupName || doc.ProxyGroups[3].Name != mihomo.AIAutoName || doc.ProxyGroups[3].Type != "url-test" {
+	if doc.ProxyGroups[2].Name != mihomo.AIGroupName || doc.ProxyGroups[3].Name != mihomo.AIAutoName || doc.ProxyGroups[3].Type != autoType || doc.ProxyGroups[3].URL != autoURL {
 		t.Fatalf("ai groups %+v %+v", doc.ProxyGroups[2], doc.ProxyGroups[3])
 	}
 	if doc.ProxyGroups[4].Name != clashscript.SpeedTestGroupName || doc.ProxyGroups[4].Type != "select" || !contains(doc.ProxyGroups[4].Proxies, DirectName) {
@@ -332,6 +363,7 @@ type rendered struct {
 	Listeners []struct {
 		Name  string `yaml:"name"`
 		Proxy string `yaml:"proxy"`
+		Rule  string `yaml:"rule"`
 		Port  int    `yaml:"port"`
 		UDP   bool   `yaml:"udp"`
 	} `yaml:"listeners"`
@@ -349,8 +381,13 @@ type rendered struct {
 		Proxies       []string `yaml:"proxies"`
 		Use           []string `yaml:"use"`
 		ExcludeFilter string   `yaml:"exclude-filter"`
+		ExcludeType   string   `yaml:"exclude-type"`
+		EmptyFallback string   `yaml:"empty-fallback"`
+		URL           string   `yaml:"url"`
+		Hidden        bool     `yaml:"hidden"`
 	} `yaml:"proxy-groups"`
-	Rules []string `yaml:"rules"`
+	Rules    []string            `yaml:"rules"`
+	SubRules map[string][]string `yaml:"sub-rules"`
 }
 
 func parseDoc(t *testing.T, raw string) rendered {

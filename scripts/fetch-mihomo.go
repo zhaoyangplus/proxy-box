@@ -34,15 +34,23 @@ func main() {
 	goos := strings.TrimSpace(os.Args[1])
 	goarch := strings.TrimSpace(os.Args[2])
 	outPath := strings.TrimSpace(os.Args[3])
+	if err := fetch(goos, goarch, outPath); err != nil {
+		fatal(err.Error())
+	}
+}
 
+func fetch(goos, goarch, outPath string) error {
+	if outPath == "" {
+		return fmt.Errorf("output path is required")
+	}
 	spec, ok := core.LookupAsset(goos, goarch)
 	if !ok {
-		fatal(fmt.Sprintf("unsupported target %s/%s", goos, goarch))
+		return fmt.Errorf("unsupported target %s/%s", goos, goarch)
 	}
 
 	tmpDir, err := os.MkdirTemp("", "fetch-mihomo-")
 	if err != nil {
-		fatal(err.Error())
+		return err
 	}
 	defer os.RemoveAll(tmpDir)
 
@@ -59,39 +67,69 @@ func main() {
 		break
 	}
 	if lastErr != nil {
-		fatal(fmt.Sprintf("download %s/%s failed: %v", goos, goarch, lastErr))
+		return fmt.Errorf("download %s/%s failed: %w", goos, goarch, lastErr)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
-		fatal(err.Error())
+	n, err := installVerified(archivePath, outPath, spec)
+	if err != nil {
+		return err
 	}
-	tmpOut := outPath + ".tmp"
+	fmt.Printf("fetched %s/%s -> %s (%d bytes, archive and binary SHA256 verified)\n", goos, goarch, outPath, n)
+	return nil
+}
+
+func installVerified(archivePath, outPath string, spec core.AssetSpec) (int64, error) {
+	outDir := filepath.Dir(outPath)
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		return 0, err
+	}
+	// Stage on the destination filesystem, without touching any existing output
+	// until the extracted binary has been verified against the pinned manifest.
+	tmpDir, err := os.MkdirTemp(outDir, ".fetch-mihomo-")
+	if err != nil {
+		return 0, err
+	}
+	defer os.RemoveAll(tmpDir)
+	tmpOut := filepath.Join(tmpDir, "mihomo")
 	switch spec.Archive {
 	case "zip":
-		err = extractZip(archivePath, tmpOut, goos == "windows")
+		err = extractZip(archivePath, tmpOut, spec.GOOS == "windows")
 	case "gz":
 		err = extractGz(archivePath, tmpOut)
 	default:
 		err = fmt.Errorf("unsupported archive format %q", spec.Archive)
 	}
 	if err != nil {
-		_ = os.Remove(tmpOut)
-		fatal(err.Error())
+		return 0, err
 	}
-	if err := os.Chmod(tmpOut, 0755); err != nil && goos != "windows" {
-		_ = os.Remove(tmpOut)
-		fatal(err.Error())
-	}
-	_ = os.Remove(outPath)
-	if err := os.Rename(tmpOut, outPath); err != nil {
-		_ = os.Remove(tmpOut)
-		fatal(err.Error())
-	}
-	st, err := os.Stat(outPath)
+	n, err := verifyExtracted(tmpOut, spec)
 	if err != nil {
-		fatal(err.Error())
+		return 0, err
 	}
-	fmt.Printf("fetched %s/%s -> %s (%d bytes, sha256 verified)\n", goos, goarch, outPath, st.Size())
+	if err := os.Chmod(tmpOut, 0755); err != nil && spec.GOOS != "windows" {
+		return 0, err
+	}
+	if err := os.Rename(tmpOut, outPath); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+func verifyExtracted(path string, spec core.AssetSpec) (int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return 0, err
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != spec.BinarySHA256 {
+		return 0, fmt.Errorf("extracted mihomo %s/%s SHA256 mismatch: got %s, want %s", spec.GOOS, spec.GOARCH, got, spec.BinarySHA256)
+	}
+	return n, nil
 }
 
 func candidateURLs(primary string) []string {

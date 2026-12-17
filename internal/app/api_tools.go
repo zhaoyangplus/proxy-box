@@ -154,7 +154,7 @@ func (a *appRuntime) handleOneClick(rw http.ResponseWriter, r *http.Request) {
 	}
 	msg := fmt.Sprintf("已按专属通道端口 %d 配置已开启的应用", port)
 	snap := a.snapshot()
-	if snap.ActiveClient.ControllerReachable {
+	if snap.ActiveClient.ControllerReachable && backgroundNetworkPermissions().HealthChecks {
 		if opt, oErr := detector.OptimizeClientNode(snap.ActiveClient); oErr == nil {
 			msg += fmt.Sprintf("，已优选节点 %s (%d ms)", opt.SelectedNode, opt.DelayMs)
 		}
@@ -215,7 +215,7 @@ func (a *appRuntime) applyEnabledFromTray(balloon func(title, info string)) {
 		return
 	}
 	snap := a.snapshot()
-	if snap.ActiveClient.ControllerReachable {
+	if snap.ActiveClient.ControllerReachable && backgroundNetworkPermissions().HealthChecks {
 		_, _ = detector.OptimizeClientNode(snap.ActiveClient)
 	}
 	balloon("免 TUN 代理已生效", fmt.Sprintf("已同步专属通道端口 %d", port))

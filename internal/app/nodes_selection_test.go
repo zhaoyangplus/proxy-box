@@ -112,7 +112,7 @@ func TestIndependentSelectionSchedules(t *testing.T) {
 			t.Fatal(rec.Body.String())
 		}
 	}
-	save(`{"autoOptimizeNode":false,"dailyRouting":{"delayMinutes":1,"optimizeMinutes":2,"retrySeconds":7,"minGain":0},"aiRouting":{"delayMinutes":3,"optimizeMinutes":1}}`)
+	save(`{"backgroundNetwork":{"healthChecks":true},"autoOptimizeNode":false,"dailyRouting":{"delayMinutes":1,"optimizeMinutes":2,"retrySeconds":7,"minGain":0},"aiRouting":{"delayMinutes":3,"optimizeMinutes":1}}`)
 	var d, a selectionSchedule
 	start := time.Unix(1000, 0)
 	tick := func(seconds int) {

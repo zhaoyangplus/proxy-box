@@ -64,7 +64,9 @@ func (s *ServerHandler) login(w http.ResponseWriter, r *http.Request) {
 	render := func(code int, message string) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code)
-		_ = loginForm.Execute(w, struct{ AppName, Error string }{AppName: brand.Current().AppName, Error: message})
+		// Use a map rather than a struct: obfuscated builds may rename the Go
+		// struct fields while the embedded template still addresses ".AppName".
+		_ = loginForm.Execute(w, map[string]string{"AppName": brand.Current().AppName, "Error": message})
 	}
 	if r.Method == http.MethodGet {
 		render(200, "")

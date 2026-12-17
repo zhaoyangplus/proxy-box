@@ -18,6 +18,12 @@ import (
 
 func TestScheduledReloadFailureRestoresCacheAndRetries(t *testing.T) {
 	useTempConfig(t)
+	if err := configstore.UpdateConfig(func(cfg *configstore.AppConfig) error {
+		cfg.BackgroundNetwork.SubscriptionRefresh = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)

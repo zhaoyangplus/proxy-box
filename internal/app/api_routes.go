@@ -115,14 +115,46 @@ func (a *appRuntime) handleRouteTargets(w http.ResponseWriter, r *http.Request) 
 	web.WriteJSON(w, http.StatusOK, map[string]any{"targets": targets})
 }
 
+func hasProxyOnlyRoutes(cfg *configstore.AppConfig) bool {
+	return (core.ConfigParams{AppRoutes: coreAppRoutes(cfg.AppRoutes), SiteRoutes: cfg.SiteRoutes}).HasProxyOnlyRoutes()
+}
+
 // Only restore the routing fields, leaving unrelated preferences untouched.
 func (a *appRuntime) changeRoutes(ctx context.Context, edit func(*configstore.AppConfig) error) (configstore.AppConfig, error) {
+	// Startup can already have read the old rules without reporting Running yet.
+	// Do not acknowledge a protection change that would miss that core's reload.
+	lifecycleReady := a.lifecycleMu.TryLock()
+	if lifecycleReady {
+		defer a.lifecycleMu.Unlock()
+	}
 	a.opMu.Lock()
 	defer a.opMu.Unlock()
+	settings, settingsErr := configstore.LoadCoreSettings()
 	var old configstore.AppConfig
 	err := configstore.UpdateConfig(func(cfg *configstore.AppConfig) error {
 		old = *cfg
-		return edit(cfg)
+		if err := edit(cfg); err != nil {
+			return err
+		}
+		protected := hasProxyOnlyRoutes(cfg)
+		if !lifecycleReady && (protected || hasProxyOnlyRoutes(&old)) {
+			return errors.New("内核正在启动或停止，请稍后更改仅走代理规则")
+		}
+		if protected {
+			if settingsErr != nil {
+				return settingsErr
+			}
+			if strings.TrimSpace(settings.Mode) != core.ModeRule {
+				return core.ErrProxyOnlyRequiresRule
+			}
+			if a.core != nil {
+				st := a.core.Status()
+				if mode := strings.TrimSpace(st.Mode); st.Running && mode != "" && mode != core.ModeRule {
+					return core.ErrProxyOnlyRequiresRule
+				}
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return old, err
@@ -154,10 +186,17 @@ func (a *appRuntime) handleSites(w http.ResponseWriter, r *http.Request) {
 		web.WriteJSON(w, 200, map[string]any{"sites": cfg.SiteRoutes})
 		return
 	}
-	var req clashscript.SiteRoute
-	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req); err != nil {
+	var body struct {
+		clashscript.SiteRoute
+		Enabled *bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body); err != nil {
 		writeUserErr(w, err)
 		return
+	}
+	req := body.SiteRoute
+	if body.Enabled != nil {
+		req.Enabled = *body.Enabled
 	}
 	remove := r.Method == http.MethodDelete
 	if remove {
@@ -183,6 +222,9 @@ func (a *appRuntime) handleSites(w http.ResponseWriter, r *http.Request) {
 		for _, site := range cfg.SiteRoutes {
 			if site.Domain != req.Domain || site.MatchMode != req.MatchMode {
 				next = append(next, site)
+			} else if site.Policy == clashscript.PolicyProxyOnly && req.Policy == clashscript.PolicyProxyOnly && body.Enabled == nil {
+				// A partial update of a protected rule keeps its enabled state.
+				req.Enabled = site.Enabled
 			}
 		}
 		if !remove {

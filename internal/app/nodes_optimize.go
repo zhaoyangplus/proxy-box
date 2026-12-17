@@ -29,7 +29,7 @@ func (a *appRuntime) pickWithDelays(ctx context.Context, group string, automatic
 	}
 	daily := group == "PROXY"
 	policy, enabled, manual := cfg.Selection(daily)
-	if automatic && (!enabled || (policy.RespectManual && manual)) {
+	if automatic && (!cfg.BackgroundNetworkPermissions().HealthChecks || !enabled || (policy.RespectManual && manual)) {
 		return nil, errors.New("已关闭自动优选")
 	}
 	mc, err := a.controller()

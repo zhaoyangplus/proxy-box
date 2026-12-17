@@ -67,6 +67,16 @@ func Install(coreDir string) error {
 		if err != nil {
 			return err
 		}
+		if brand.Stealth() {
+			root, err := filepath.Abs(coreDir)
+			if err != nil {
+				return err
+			}
+			bin = filepath.Join(root, BinaryName())
+			if err := ValidateLaunch(bin, root, []string{root}, nil); err != nil {
+				return errors.Join(errors.New("TUN 需要缓存目录内的官方内核"), err)
+			}
+		}
 		return exec.Command("pkexec", "setcap", "cap_net_admin,cap_net_bind_service,cap_dac_read_search+ep", bin).Run()
 	}
 	exe, err := os.Executable()

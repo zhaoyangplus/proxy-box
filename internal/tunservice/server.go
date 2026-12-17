@@ -8,13 +8,13 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"proxy-box/internal/brand"
-	"proxy-box/internal/masq"
 )
 
 const (
@@ -28,22 +28,24 @@ var tokenHeader = brand.Current().IPCAuthHeader
 type Options struct {
 	Token           []byte
 	AuthorizedRoots []string
-	TrustedHashes   []string
+	TrustedHashes   []string // In-process fixture trust; never read from IPC.
 	WatchInterval   time.Duration
 	Grace           time.Duration
 	StateDir        string
 }
 
-// Server is the local TUN helper. It only starts mihomo after the checks in ValidateLaunch.
+// Server is the local TUN helper. It starts only a verified private copy of mihomo.
 type Server struct {
-	opt    Options
-	ln     net.Listener
-	http   *http.Server
-	mu     sync.Mutex
-	cmd    *exec.Cmd
-	owner  int
-	missed time.Time
-	done   chan struct{}
+	opt       Options
+	ln        net.Listener
+	http      *http.Server
+	mu        sync.Mutex
+	cmd       *exec.Cmd
+	owner     int
+	missed    time.Time
+	done      chan struct{}
+	closeOnce sync.Once
+	launches  sync.WaitGroup
 }
 
 // Listen starts a 127.0.0.1 server.
@@ -66,7 +68,7 @@ func Listen(opt Options) (*Server, error) {
 	mux.HandleFunc("/v1/start", s.handleStart)
 	mux.HandleFunc("/v1/stop", s.handleStop)
 	mux.HandleFunc("/v1/status", s.handleStatus)
-	s.http = &http.Server{Handler: mux}
+	s.http = &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
 	if opt.StateDir != "" {
 		if err := WriteTokenFile(filepath.Join(opt.StateDir, "tun-addr"), []byte(ln.Addr().String())); err != nil {
 			_ = ln.Close()
@@ -89,15 +91,18 @@ func (s *Server) Close() error {
 	if s == nil {
 		return nil
 	}
-	select {
-	case <-s.done:
-	default:
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
 		close(s.done)
-	}
+		s.mu.Unlock()
+	})
+	s.killCore()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	_ = s.http.Shutdown(ctx)
-	s.killCore()
+	// In particular the Windows service must not exit before Wait has reaped
+	// the child and released/deleted the stage. No new launches can register.
+	s.launches.Wait()
 	return nil
 }
 
@@ -120,44 +125,82 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 		CoreDir    string `json:"coreDir"`
 		OwnerPID   int    `json:"ownerPID"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	if err := ValidateLaunch(req.BinaryPath, req.CoreDir, s.opt.AuthorizedRoots, s.opt.TrustedHashes); err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
 	if req.OwnerPID <= 0 || !processAlive(req.OwnerPID) {
 		http.Error(w, "owner is not running", http.StatusForbidden)
 		return
 	}
-	cmd, logf, err := commandForCore(req.BinaryPath, req.CoreDir)
+	coreDir, err := s.launchCoreDir(req.CoreDir)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	s.mu.Lock()
+	if s.closing() {
+		s.mu.Unlock()
+		http.Error(w, "helper is stopping", http.StatusServiceUnavailable)
+		return
+	}
+	s.launches.Add(1)
+	s.mu.Unlock()
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			s.launches.Done()
+		}
+	}()
+	stage, err := prepareCore(req.BinaryPath, coreDir, s.opt.AuthorizedRoots, s.opt.TrustedHashes)
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, ErrBadBinary) || errors.Is(err, ErrBadCoreDir) {
+			status = http.StatusForbidden
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	defer func() {
+		if !handedOff {
+			stage.cleanup()
+		}
+	}()
+	cmd, logf, err := commandForCore(stage.path, coreDir)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	if err := cmd.Start(); err != nil {
-		if logf != nil {
+	defer func() {
+		if !handedOff && logf != nil {
 			_ = logf.Close()
 		}
+	}()
+
+	s.mu.Lock()
+	if s.closing() || r.Context().Err() != nil {
+		s.mu.Unlock()
+		http.Error(w, "launch cancelled", http.StatusServiceUnavailable)
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		s.mu.Unlock()
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	childDone := make(chan struct{})
-	masq.KeepChildComm(cmd.Process.Pid, brand.Current().CoreCommName, childDone)
-	s.mu.Lock()
 	old := s.cmd
 	s.cmd = cmd
 	s.owner = req.OwnerPID
 	s.missed = time.Time{}
 	s.mu.Unlock()
-	if old != nil && old.Process != nil {
-		_ = old.Process.Kill()
-	}
+	handedOff = true
 	go func() {
+		defer s.launches.Done()
 		_ = cmd.Wait()
-		close(childDone)
+		if logf != nil {
+			_ = logf.Close()
+		}
+		stage.cleanup()
 		s.mu.Lock()
 		if s.cmd == cmd {
 			s.cmd = nil
@@ -165,11 +208,45 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 			s.missed = time.Time{}
 		}
 		s.mu.Unlock()
-		if logf != nil {
-			_ = logf.Close()
-		}
 	}()
+	if old != nil && old.Process != nil {
+		_ = old.Process.Kill()
+	}
 	writeJSON(w, map[string]any{"ok": true, "pid": cmd.Process.Pid})
+}
+
+func (s *Server) closing() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// A resident service uses its configured core directory, not a different
+// directory selected by an authenticated request. Do not compare string casing
+// or symlink spelling; they can describe one directory on the same filesystem.
+func (s *Server) launchCoreDir(requested string) (string, error) {
+	if err := validateCoreDir(requested, s.opt.AuthorizedRoots); err != nil {
+		return "", err
+	}
+	if s.opt.StateDir == "" {
+		return requested, nil
+	}
+	configured, err := filepath.EvalSymlinks(s.opt.StateDir)
+	if err != nil {
+		return "", ErrBadCoreDir
+	}
+	state, err := os.Stat(configured)
+	if err != nil || !state.IsDir() {
+		return "", ErrBadCoreDir
+	}
+	got, err := os.Stat(requested)
+	if err != nil || !os.SameFile(state, got) {
+		return "", ErrBadCoreDir
+	}
+	return configured, nil
 }
 
 func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {

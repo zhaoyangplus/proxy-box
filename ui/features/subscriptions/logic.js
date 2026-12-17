@@ -220,7 +220,7 @@
     if (!prev || !draft) return null;
     var body = {};
     if (!sameText(draft.name, prev.name)) body.name = draft.name == null ? "" : String(draft.name);
-    if (!sameText(draft.url, prev.url)) body.url = draft.url == null ? "" : String(draft.url);
+    if (draft.url && !sameText(draft.url, prev.url)) body.url = String(draft.url);
     if (!sameText(draft.userAgent, prev.userAgent)) body.userAgent = draft.userAgent == null ? "" : String(draft.userAgent);
     if (!sameText(draft.filter, prev.filter)) body.filter = draft.filter == null ? "" : String(draft.filter);
     if (intervalMinutes(draft.updateIntervalMin) !== intervalMinutes(prev.updateIntervalMin)) {
@@ -370,10 +370,10 @@
     var filter = sub && sub.filter != null ? String(sub.filter) : "";
     var ua = sub && sub.userAgent != null ? String(sub.userAgent) : "";
     var open = filter || ua ? " open" : "";
+    var urlHint = sub ? (sub.protected ? "已加密，留空保留原链接" : "留空保留原链接") : "https://";
     return '<div class="form">' +
       '<label class="fl">名称<input class="field" id="fName" value="' + u.esc(sub && sub.name) + '" placeholder="留空则使用域名"' + (sub ? " autofocus" : "") + '><em class="err" id="eName"></em></label>' +
-      '<label class="fl">订阅链接<input class="field mono" type="password" autocomplete="off" id="fUrl" value="' +
-        u.esc(sub && !sub.protected ? sub.url : "") + '" placeholder="' + (sub && sub.protected ? "已加密，留空保留原链接" : "https://") +
+      '<label class="fl">订阅链接<input class="field mono" type="password" autocomplete="off" id="fUrl" placeholder="' + urlHint +
         '"' + (sub ? "" : " autofocus") + '><em class="err" id="eUrl"></em></label>' +
       '<div class="fl">自动更新' + u.segHTML("fInt", choice.options, choice.active, "full sm sub-int") + "</div>" +
       '<details class="adv"' + open + "><summary>" + u.ic("chev-right") + "高级选项</summary><div class=\"form\">" +

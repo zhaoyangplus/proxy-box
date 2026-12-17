@@ -517,6 +517,9 @@ func createBrandIcon(size int) uintptr {
 		size = 16
 	}
 	img := brandicon.Draw(size)
+	if brand.Stealth() {
+		img = brandicon.DrawNeutral(size)
+	}
 	bih := bitmapInfoHeader{
 		BiSize:        uint32(unsafe.Sizeof(bitmapInfoHeader{})),
 		BiWidth:       int32(size),

@@ -1,9 +1,12 @@
 Third-Party Core Notice - MetaCubeX/mihomo
 
-This release archive bundles an unmodified standalone executable of mihomo
-(v1.19.34), invoked as an independent subprocess by Proxy Box.
+This distribution includes the unmodified upstream mihomo executable
+(v1.19.34), invoked as an independent subprocess by Proxy Box. The Privacy
+edition includes a compressed copy in the host executable; the extracted
+executable is byte-for-byte identical to the upstream target and is verified
+against its pinned SHA-256 digest before use.
 
 - Project: MetaCubeX/mihomo
 - License: GNU General Public License v3.0 (GPL-3.0)
-- Source Code: https://github.com/MetaCubeX/mihomo
-- License Text: https://github.com/MetaCubeX/mihomo/blob/Meta/LICENSE
+- Source Code: https://github.com/MetaCubeX/mihomo/tree/v1.19.34
+- License Text: https://github.com/MetaCubeX/mihomo/blob/v1.19.34/LICENSE

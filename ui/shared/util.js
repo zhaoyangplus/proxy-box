@@ -107,11 +107,15 @@
   }
 
   function maskUrl(url) {
-    var text = url == null ? "" : String(url);
-    var match = text.match(/^(https?:\/\/[^/]+)(.*)$/);
-    if (!match) return text;
-    if (match[2].length > 14) return match[1] + match[2].slice(0, 12) + "••••";
-    return text;
+    var text = url == null ? "" : String(url).trim();
+    if (!text) return "";
+    // Even a short path or a query with no leading slash can contain a token.
+    try {
+      if (/^https?:\/\//i.test(text)) return new URL(text).origin + "/••••";
+    } catch (err) {
+      // Never fall back to showing the original input.
+    }
+    return "••••";
   }
 
   function normalizeTheme(value) {
@@ -186,6 +190,10 @@
       width: Number(item.width) + "px",
       height: Number(item.height) + "px"
     };
+  }
+
+  function canSelfUpdate(platform) {
+    return !!(platform && platform.capabilities && platform.capabilities.selfUpdate === true);
   }
 
   function platformOS(platform) {
@@ -266,6 +274,7 @@
 
   return {
     THEME_KEY: THEME_KEY,
+    MANUAL_UPDATE_HINT: "此版本不支持应用内更新，请从原发布渠道手动更新。",
     GLASS_KEY: GLASS_KEY,
     GLASS_DEFAULT: GLASS_DEFAULT,
     esc: esc,
@@ -290,6 +299,7 @@
     segThumbPlacement: segThumbPlacement,
     navIndicatorPlacement: navIndicatorPlacement,
     platformOS: platformOS,
+    canSelfUpdate: canSelfUpdate,
     coreImportLabel: coreImportLabel,
     syncEnvLabel: syncEnvLabel,
     cursorPlaceholder: cursorPlaceholder,

@@ -380,7 +380,10 @@
       }
     });
     var info = coreInfo();
-    var coreSub = info.path ? ((info.version ? info.version + " · " : "") + info.path) : "尚未导入 mihomo.exe";
+    var embeddedCore = !!(PB.state && PB.state.embeddedCore);
+    var privacyMode = !!(PB.state && PB.state.privacyMode);
+    var coreSub = embeddedCore ? (info.version ? info.version + " · " : "") + "已内置官方内核，离线验证和安装" :
+      info.path ? ((info.version ? info.version + " · " : "") + info.path) : privacyMode ? "需要离线导入可验证的官方内核" : "尚未导入 mihomo";
     var ports = L.portsFrom(PB.state && PB.state.core);
     var portRows = PORTS.map(function (item) {
       var num = h("button", {
@@ -434,7 +437,11 @@
     });
     var version = (PB.state && PB.state.version) || "…";
     var update = PB.state && PB.state.update;
+    var platform = PB.state && PB.state.platform;
+    var supported = globalThis.PBUtil.canSelfUpdate(platform);
     var aboutSub = update && update.hasUpdate && update.latestVersion ? "发现新版本 " + update.latestVersion : "检查 GitHub Releases";
+    if (!supported) aboutSub = platform ? globalThis.PBUtil.MANUAL_UPDATE_HINT : "正在读取版本信息…";
+    if (platform === null) aboutSub = "无法读取版本信息";
     saveText = h("span", { text: "有未保存的更改" });
     saveBtn = h("button", { class: "btn sm prominent", text: "保存", on: { click: function () { save(); } } });
     saveBar = h("div", {
@@ -476,7 +483,7 @@
               h("div", { class: "row-sub", text: coreSub })
             ),
             h("div", { class: "row-actions" },
-              h("button", { class: "btn sm", text: labelOf("import"), on: { click: importBinary } }),
+              embeddedCore ? null : h("button", { class: "btn sm", text: labelOf("import"), on: { click: importBinary } }),
               h("button", { class: "btn sm plain", text: "打开内核目录", on: { click: openCoreDir } }),
               h("button", { class: "btn sm plain", text: "打开配置目录", on: { click: openConfigDir } })
             )
@@ -486,6 +493,15 @@
           h("div", { class: "list" }, portRows),
           h("p", { class: "group-f", text: "点击端口号即可修改，运行中应用更改会重启内核。" }),
           h("button", { class: "btn sm", text: "修改端口", attrs: { id: "stEditPorts" }, on: { click: function () { editPorts(); } } })
+        ),
+        settingsGroup("后台联网授权",
+          h("div", { class: "list" }, L.NETWORK_FIELDS.map(function (item) {
+            return h("div", { class: "row" },
+              h("div", { class: "row-main" }, h("div", { class: "row-title", text: item.label }), h("div", { class: "row-sub", text: item.hint })),
+              settingSwitch("backgroundNetwork." + item.key, item.label)
+            );
+          })),
+          h("p", { class: "group-f", text: privacyMode ? "隐私版不联网下载内核。后台授权不影响手动操作或进入代理的流量。" : "仅控制应用发起的后台任务，不改变标准版内核的联网行为。" })
         ),
         settingsGroup("测速",
           h("div", { class: "list" },
@@ -522,10 +538,11 @@
               h("div", { class: "row-title", text: ((PB.state && PB.state.appName) || "Proxy Box") + " " + version }),
               h("div", { class: "row-sub", text: aboutSub })
             ),
-            h("div", { class: "row-actions" },
+            supported ? h("div", { class: "row-actions" },
               h("button", { class: "btn sm tinted", text: "检查更新", on: { click: openUpdate } }),
               h("button", { class: "btn sm plain", text: "打开发布页", on: { click: openReleases } })
-            )
+            ) : null,
+            platform === null ? h("button", { class: "btn sm", text: "重试", on: { click: PB.refreshVersion } }) : null
           ))
         ),
         saveBar
@@ -610,7 +627,7 @@
     if (!PB.state.snapshot.appConfig) PB.state.snapshot.appConfig = {};
     Object.keys(body).forEach(function (key) {
       var cfg = PB.state.snapshot.appConfig;
-      if (key === "dailyRouting" || key === "aiRouting") cfg[key] = Object.assign({}, cfg[key], body[key]);
+      if (key === "dailyRouting" || key === "aiRouting" || key === "backgroundNetwork") cfg[key] = Object.assign({}, cfg[key], body[key]);
       else cfg[key] = body[key];
     });
   }

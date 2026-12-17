@@ -448,6 +448,12 @@ func TestRetryRestartsDownload(t *testing.T) {
 
 func TestStartWithBypassCNKicksDownloadOnceNodesExist(t *testing.T) {
 	rt, fc := newGeoRuntime(t)
+	if err := configstore.UpdateConfig(func(cfg *configstore.AppConfig) error {
+		cfg.BackgroundNetwork.GeoDownload = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	var n atomic.Int32
 	var proxy string
 	var proxyMu sync.Mutex

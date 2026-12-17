@@ -30,21 +30,45 @@ type serverOptions struct {
 	listen, origin, cert, key, passwordFile string
 }
 
+// Let the OS assign an available loopback port for the privacy profile. The
+// documented fixed address stays the default for standard builds.
+func defaultServerListen() string {
+	if brand.Current().RandomServerPort {
+		return "127.0.0.1:0"
+	}
+	return "127.0.0.1:8787"
+}
+
 // Only a loopback listener can delegate transport security to a reverse proxy.
 // Forwarded headers never decide which Host, Origin or cookie policy is trusted.
-func (o serverOptions) browserOrigin() (*url.URL, error) {
+func (o serverOptions) listenAddress() (net.IP, int, error) {
 	host, port, err := net.SplitHostPort(o.listen)
 	ip := net.ParseIP(host)
 	n, parseErr := strconv.Atoi(port)
-	if err != nil || parseErr != nil || ip == nil || n < 1 || n > 65535 || strconv.Itoa(n) != port {
-		return nil, errors.New("--listen must be an IP:port, for example 127.0.0.1:8787")
+	if err != nil || parseErr != nil || ip == nil || n < 0 || n > 65535 || strconv.Itoa(n) != port {
+		return nil, 0, errors.New("--listen must be an IP:port, for example 127.0.0.1:8787")
+	}
+	if n == 0 && !ip.IsLoopback() {
+		return nil, 0, errors.New("automatic management ports require a loopback address")
 	}
 	if (o.cert == "") != (o.key == "") {
-		return nil, errors.New("supply both --tls-cert and --tls-key")
+		return nil, 0, errors.New("supply both --tls-cert and --tls-key")
 	}
 	if !ip.IsLoopback() && o.cert == "" {
-		return nil, errors.New("non-loopback management requires --tls-cert and --tls-key, or use a loopback listener behind an HTTPS reverse proxy")
+		return nil, 0, errors.New("non-loopback management requires --tls-cert and --tls-key, or use a loopback listener behind an HTTPS reverse proxy")
 	}
+	return ip, n, nil
+}
+
+func (o serverOptions) browserOrigin() (*url.URL, error) {
+	ip, port, err := o.listenAddress()
+	if err != nil {
+		return nil, err
+	}
+	return o.browserOriginFor(ip, port)
+}
+
+func (o serverOptions) browserOriginFor(ip net.IP, port int) (*url.URL, error) {
 	if o.origin != "" {
 		u, err := url.Parse(o.origin)
 		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.HasSuffix(u.Host, ":") {
@@ -63,6 +87,9 @@ func (o serverOptions) browserOrigin() (*url.URL, error) {
 		}
 		return u, nil
 	}
+	if port == 0 {
+		return nil, errors.New("the automatic management port has not been assigned yet")
+	}
 	if ip.IsUnspecified() {
 		return nil, errors.New("set --origin to the browser's HTTPS origin when binding all interfaces")
 	}
@@ -70,11 +97,40 @@ func (o serverOptions) browserOrigin() (*url.URL, error) {
 	if o.cert != "" {
 		scheme = "https"
 	}
-	addr := net.JoinHostPort(ip.String(), strconv.Itoa(n))
-	if scheme == "https" && n == 443 || scheme == "http" && n == 80 {
-		addr = strings.TrimSuffix(addr, ":"+port)
+	portString := strconv.Itoa(port)
+	addr := net.JoinHostPort(ip.String(), portString)
+	if scheme == "https" && port == 443 || scheme == "http" && port == 80 {
+		addr = strings.TrimSuffix(addr, ":"+portString)
 	}
 	return &url.URL{Scheme: scheme, Host: addr}, nil
+}
+
+// openServerListener validates the address and binds exactly once. For :0 the
+// same listener supplies the actual port used to validate browser Host/Origin.
+func (o serverOptions) openServerListener() (net.Listener, *url.URL, error) {
+	ip, port, err := o.listenAddress()
+	if err != nil {
+		return nil, nil, err
+	}
+	var origin *url.URL
+	if port != 0 || o.origin != "" {
+		origin, err = o.browserOriginFor(ip, port)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	ln, err := net.ListenTCP("tcp", &net.TCPAddr{IP: ip, Port: port})
+	if err != nil {
+		return nil, nil, err
+	}
+	if origin == nil {
+		origin, err = o.browserOriginFor(ip, ln.Addr().(*net.TCPAddr).Port)
+		if err != nil {
+			_ = ln.Close()
+			return nil, nil, err
+		}
+	}
+	return ln, origin, nil
 }
 
 func serverPassword(path string) ([32]byte, error) {
@@ -118,10 +174,16 @@ func serverPassword(path string) ([32]byte, error) {
 }
 
 func runServer(o serverOptions, appVersion string) error {
-	origin, err := o.browserOrigin()
+	lock, err := singleinstance.Acquire(singleinstance.Options{Title: appWindowTitle})
 	if err != nil {
 		return err
 	}
+	defer lock.Release()
+	ln, origin, err := o.openServerListener()
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
 	var cert tls.Certificate
 	if o.cert != "" {
 		cert, err = tls.LoadX509KeyPair(o.cert, o.key)
@@ -129,16 +191,6 @@ func runServer(o serverOptions, appVersion string) error {
 			return err
 		}
 	}
-	lock, err := singleinstance.Acquire(singleinstance.Options{Title: appWindowTitle})
-	if err != nil {
-		return err
-	}
-	defer lock.Release()
-	ln, err := net.Listen("tcp", o.listen)
-	if err != nil {
-		return err
-	}
-	defer ln.Close()
 	digest, err := serverPassword(o.passwordFile)
 	if err != nil {
 		return err

@@ -47,6 +47,7 @@ type ConfigParams struct {
 	BypassCN        bool
 	GeoReady        bool
 	EnabledAIApps   []string
+	HostProcessName string // actual app basename, if it was launched under a non-default name
 	TunEnabled      bool
 	TunStack        string
 	DNSMode         string
@@ -125,6 +126,7 @@ func renderConfig(params ConfigParams, providers []ProviderSpec, providerKey str
 	b.WriteString("unified-delay: true\n")
 	b.WriteString("tcp-concurrent: true\n")
 	b.WriteString("keep-alive-interval: 30\n")
+	writeCoreActivityDefaults(&b)
 	fmt.Fprintf(&b, "external-controller: %s\n", yamlSingle(fmt.Sprintf("127.0.0.1:%d", params.ControllerPort)))
 	fmt.Fprintf(&b, "secret: %s\n", yamlSingle(params.Secret))
 	writeDNSAndTUN(&b, params)
@@ -134,17 +136,20 @@ func renderConfig(params ConfigParams, providers []ProviderSpec, providerKey str
 	}
 	fmt.Fprintf(&b, "profile:\n  store-selected: %t\n", storeSelected)
 	b.WriteString("listeners:\n")
-	custom, pins, err := customRouting(params)
+	custom, err := customRouting(params)
 	if err != nil {
 		return "", err
 	}
-	useSubRules := len(custom) > 0 && params.Mode == ModeRule
-	if useSubRules {
-		fmt.Fprintf(&b, "  - name: %s\n    type: mixed\n    port: %d\n    listen: '127.0.0.1'\n    udp: true\n    rule: pb-dedicated\n", yamlSingle(clashscript.DedicatedListenerName), params.AIDedicatedPort)
-	} else {
-		writeListener(&b, clashscript.DedicatedListenerName, params.AIDedicatedPort, true, mihomo.AIGroupName)
+	var dedicatedRule, speedTestRule string
+	hasProtected := len(custom.protected) > 0
+	if params.Mode == ModeRule && (hasProtected || len(custom.ordinary) > 0) {
+		dedicatedRule = "pb-dedicated"
 	}
-	writeListener(&b, clashscript.SpeedTestListenerName, params.SpeedTestPort, false, clashscript.SpeedTestGroupName)
+	if hasProtected {
+		speedTestRule = "pb-speedtest"
+	}
+	writeListener(&b, clashscript.DedicatedListenerName, params.AIDedicatedPort, true, mihomo.AIGroupName, dedicatedRule)
+	writeListener(&b, clashscript.SpeedTestListenerName, params.SpeedTestPort, false, clashscript.SpeedTestGroupName, speedTestRule)
 	writeProviders(&b, enabled, providerKey)
 	plans, err := planChains(params.Chains, enabled)
 	if err != nil {
@@ -153,41 +158,65 @@ func renderConfig(params ConfigParams, providers []ProviderSpec, providerKey str
 	for _, plan := range plans {
 		plan.writeProviders(&b, providerKey)
 	}
-	writeGroups(&b, enabled, plans)
+	writeGroups(&b, enabled, plans, hasProtected)
 	for _, plan := range plans {
 		plan.writeGroups(&b)
 	}
-	for _, pin := range pins {
+	for _, pin := range custom.pins {
 		pin.write(&b, enabled)
 	}
 	writeRule := func(indent, rule string) {
 		fmt.Fprintf(&b, "%s- %s\n", indent, yamlSingle(rule))
-		if len(plans) == 0 {
-			return
-		}
 		// A selector that cannot forward UDP is skipped by mihomo. Never let
-		// those packets match a different exit or the implicit DIRECT fallback.
+		// those packets fall through a proxy-only or chained route to another exit.
 		i := strings.LastIndexByte(rule, ',')
 		if i < 0 {
 			return
 		}
 		target := rule[i+1:]
-		if target == ProxyGroupName || target == mihomo.AIGroupName || strings.HasPrefix(target, clashscript.ChainPrefix) {
+		if target == proxyOnlyGroupName || (len(plans) > 0 && (target == ProxyGroupName || target == mihomo.AIGroupName || strings.HasPrefix(target, clashscript.ChainPrefix))) {
 			fmt.Fprintf(&b, "%s- %s\n", indent, yamlSingle(rule[:i+1]+"REJECT"))
 		}
 	}
-	if useSubRules {
-		b.WriteString("sub-rules:\n  pb-dedicated:\n")
-		for _, line := range custom {
+	if dedicatedRule != "" {
+		b.WriteString("sub-rules:\n  " + dedicatedRule + ":\n")
+		for _, line := range custom.protected {
+			writeRule("    ", line)
+		}
+		for _, line := range custom.ordinary {
 			writeRule("    ", line)
 		}
 		writeRule("    ", "MATCH,"+mihomo.AIGroupName)
 	}
+	if speedTestRule != "" {
+		b.WriteString("  " + speedTestRule + ":\n")
+		for _, line := range custom.protected {
+			writeRule("    ", line)
+		}
+		writeRule("    ", "MATCH,"+clashscript.SpeedTestGroupName)
+	}
 	b.WriteString("rules:\n")
-	for _, rule := range rulesWithCustom(params.EnabledAIApps, custom, params.BypassCN, params.GeoReady) {
+	for _, rule := range rulesWithCustom(params.EnabledAIApps, custom, params.BypassCN, params.GeoReady, params.HostProcessName) {
 		writeRule("  ", rule)
 	}
 	return b.String(), nil
+}
+
+func writeCoreActivityDefaults(b *strings.Builder) {
+	p := brand.Current()
+	if p.SilentLogs {
+		b.WriteString("log-level: silent\n")
+	}
+	if p.DisableGeoAutoUpdate {
+		b.WriteString("geo-auto-update: false\n")
+	}
+}
+
+func protectedBootstrapConfig(port int, secret string) string {
+	var b strings.Builder
+	writeCoreActivityDefaults(&b)
+	fmt.Fprintf(&b, "external-controller: '127.0.0.1:%d'\nsecret: %s\n", port, yamlSingle(secret))
+	return b.String()
 }
 
 func normalizeParams(p ConfigParams) (ConfigParams, error) {
@@ -224,6 +253,9 @@ func normalizeParams(p ConfigParams) (ConfigParams, error) {
 		return p, err
 	}
 	p.Mode = mode
+	if mode != ModeRule && p.HasProxyOnlyRoutes() {
+		return p, ErrProxyOnlyRequiresRule
+	}
 	switch strings.ToLower(strings.TrimSpace(p.TunStack)) {
 	case "", "mixed":
 		p.TunStack = "mixed"
@@ -351,16 +383,16 @@ func writeProviders(b *strings.Builder, providers []ProviderSpec, providerKey st
 	}
 }
 
-func writeListener(b *strings.Builder, name string, port int, udp bool, proxy string) {
-	udpText := "false"
-	if udp {
-		udpText = "true"
+func writeListener(b *strings.Builder, name string, port int, udp bool, proxy, rule string) {
+	key, target := "proxy", proxy
+	if rule != "" {
+		key, target = "rule", rule
 	}
-	fmt.Fprintf(b, "  - name: %s\n    type: mixed\n    port: %d\n    listen: %s\n    udp: %s\n    proxy: %s\n",
-		yamlSingle(name), port, yamlSingle("127.0.0.1"), udpText, yamlSingle(proxy))
+	fmt.Fprintf(b, "  - name: %s\n    type: mixed\n    port: %d\n    listen: '127.0.0.1'\n    udp: %t\n    %s: %s\n",
+		yamlSingle(name), port, udp, key, yamlSingle(target))
 }
 
-func writeGroups(b *strings.Builder, providers []ProviderSpec, chains []chainPlan) {
+func writeGroups(b *strings.Builder, providers []ProviderSpec, chains []chainPlan, hasProtected bool) {
 	ids := make([]string, len(providers))
 	for i, p := range providers {
 		ids[i] = p.ID
@@ -380,7 +412,13 @@ func writeGroups(b *strings.Builder, providers []ProviderSpec, chains []chainPla
 	if fallback {
 		autoProxies = []string{DirectName}
 	}
-	writeGroup(b, BrowsingAutoName, "url-test", autoProxies, ids, healthURL, clashscript.InfoNodeExcludeFilter)
+	autoType, autoURL := "url-test", healthURL
+	if brand.Stealth() {
+		// mihomo turns interval: 0 into 300s for url-test's static proxies.
+		// In Privacy, node probes are exclusively initiated by the app.
+		autoType, autoURL = "select", ""
+	}
+	writeGroup(b, BrowsingAutoName, autoType, autoProxies, ids, autoURL, clashscript.InfoNodeExcludeFilter)
 	aiProxies := []string{mihomo.AIAutoName}
 	if fallback {
 		aiProxies = append(aiProxies, DirectName)
@@ -390,8 +428,18 @@ func writeGroups(b *strings.Builder, providers []ProviderSpec, chains []chainPla
 	if fallback {
 		aiAutoProxies = []string{DirectName}
 	}
-	writeGroup(b, mihomo.AIAutoName, "url-test", aiAutoProxies, ids, healthURL, clashscript.RestrictedRegionFilter)
+	writeGroup(b, mihomo.AIAutoName, autoType, aiAutoProxies, ids, autoURL, clashscript.RestrictedRegionFilter)
 	writeGroup(b, clashscript.SpeedTestGroupName, "select", append([]string{DirectName}, allChains...), ids, "", clashscript.InfoNodeExcludeFilter)
+	if hasProtected {
+		var rejectOnly []string
+		if fallback {
+			rejectOnly = []string{"REJECT"}
+		}
+		// Only provider nodes may be selected here, not the ordinary groups
+		// (which can select DIRECT) or any pass-through adapter from a provider.
+		writeGroup(b, proxyOnlyGroupName, "select", rejectOnly, ids, "", clashscript.InfoNodeExcludeFilter)
+		fmt.Fprintf(b, "    exclude-type: %s\n    empty-fallback: REJECT\n    hidden: true\n", yamlSingle(proxyOnlyExcludeType))
+	}
 }
 
 func writeGroup(b *strings.Builder, name, typ string, proxies, use []string, url, excludeFilter string) {
@@ -409,8 +457,7 @@ func writeGroup(b *strings.Builder, name, typ string, proxies, use []string, url
 		}
 	}
 	if url != "" {
-		// The two groups share providers. Their independent probe timers
-		// live in the app, not in mihomo's single provider scheduler.
+		// Keep the standard profile's existing URL-test configuration.
 		fmt.Fprintf(b, "    url: %s\n    interval: 0\n    lazy: true\n", yamlSingle(url))
 	}
 	if excludeFilter != "" {
@@ -419,22 +466,27 @@ func writeGroup(b *strings.Builder, name, typ string, proxies, use []string, url
 }
 
 func renderRules(enabled []string, routes []AppRoute, bypassCN, geoReady bool) []string {
-	custom, _, _ := customRouting(ConfigParams{AppRoutes: routes})
-	return rulesWithCustom(enabled, custom, bypassCN, geoReady)
+	custom, _ := customRouting(ConfigParams{AppRoutes: routes})
+	return rulesWithCustom(enabled, custom, bypassCN, geoReady, "")
 }
 
-func rulesWithCustom(enabled, custom []string, bypassCN, geoReady bool) []string {
+func rulesWithCustom(enabled []string, custom customRules, bypassCN, geoReady bool, hostProcessName string) []string {
 	self := clashscript.OwnProcess(runtime.GOOS, runtime.GOARCH)
-	rules := []string{
+	rules := append([]string(nil), custom.protected...)
+	rules = append(rules,
 		"IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
 		"IP-CIDR6,::1/128,DIRECT,no-resolve",
 		"IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
 		"IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
 		"IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
-		"PROCESS-NAME," + self + "," + mihomo.AIGroupName,
-	}
-	rules = append(rules, custom...)
+		"PROCESS-NAME,"+self+","+mihomo.AIGroupName,
+	)
 	seenProc := map[string]bool{self: true}
+	if name := strings.TrimSpace(hostProcessName); name != "" && !seenProc[name] && !strings.ContainsAny(name, ",\r\n/\\") {
+		rules = append(rules, "PROCESS-NAME,"+name+","+mihomo.AIGroupName)
+		seenProc[name] = true
+	}
+	rules = append(rules, custom.ordinary...)
 	managed := orderedEnabledApps(enabled)
 	for _, id := range managed {
 		set := clashscript.AppRules[id]

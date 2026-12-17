@@ -32,6 +32,10 @@ type MenuItem struct {
 
 // StandardItems is the menu that existed before the proxy controls.
 func StandardItems() []MenuItem {
+	updateLabel := "检查软件更新"
+	if brand.Current().DisableUpdate {
+		updateLabel = "关于 Proxy Box"
+	}
 	return []MenuItem{
 		{ID: MenuShowWindow, Label: "打开 " + brand.Current().AppName + " 控制台"},
 		{Separator: true},
@@ -41,7 +45,7 @@ func StandardItems() []MenuItem {
 		{ID: MenuApplyAll, Label: "一键应用免 TUN 配置"},
 		{ID: MenuRestoreAll, Label: "一键还原默认配置"},
 		{Separator: true},
-		{ID: MenuCheckUpdate, Label: "检查软件更新"},
+		{ID: MenuCheckUpdate, Label: updateLabel},
 		{ID: MenuQuit, Label: "彻底退出"},
 	}
 }

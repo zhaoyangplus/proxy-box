@@ -105,7 +105,7 @@ func startLiveWatcher(ctx context.Context, hub *sseHub, trayMgr *tray.Manager, r
 			hub.broadcast(sseEvent{
 				Type:       "sync",
 				Reason:     reasonText,
-				ShouldDiag: shouldDiag,
+				ShouldDiag: shouldDiag && cfg.BackgroundNetworkPermissions().HealthChecks,
 				Snapshot:   &curr,
 			})
 		}

@@ -30,26 +30,27 @@ var (
 
 // AppConfig stores user preferences for the builtin core and the four AI apps.
 type AppConfig struct {
-	ManagedApps          map[string]bool         `json:"managedApps,omitempty"`
-	CustomCursorExe      string                  `json:"customCursorExe,omitempty"`
-	CustomAntigravityExe string                  `json:"customAntigravityExe,omitempty"`
-	CustomCodexExe       string                  `json:"customCodexExe,omitempty"`
-	SyncUserEnv          bool                    `json:"syncUserEnv"`
-	MinimizeToTray       bool                    `json:"minimizeToTray"`
-	DailyRouting         SelectionPolicy         `json:"dailyRouting"`
-	AIRouting            SelectionPolicy         `json:"aiRouting"`
-	AutoOptimizeDaily    *bool                   `json:"autoOptimizeDaily,omitempty"`
-	DailyManualNode      string                  `json:"dailyManualNode,omitempty"`
-	AutoOptimizeNode     *bool                   `json:"autoOptimizeNode,omitempty"`
-	AutoSyncOnChange     *bool                   `json:"autoSyncOnChange,omitempty"`
-	NodeSelectionMode    string                  `json:"nodeSelectionMode,omitempty"` // "auto" or "manual"
-	ManualNodeName       string                  `json:"manualNodeName,omitempty"`
-	DelayTestURL         string                  `json:"delayTestURL,omitempty"`
-	SpeedTestURL         string                  `json:"speedTestURL,omitempty"`
-	SpeedTestMaxMB       int                     `json:"speedTestMaxMB,omitempty"`
-	ProxyChains          []clashscript.Chain     `json:"proxyChains,omitempty"`
-	SiteRoutes           []clashscript.SiteRoute `json:"siteRoutes,omitempty"`
-	AppRoutes            []AppRouteRule          `json:"appRoutes,omitempty"`
+	ManagedApps          map[string]bool          `json:"managedApps,omitempty"`
+	CustomCursorExe      string                   `json:"customCursorExe,omitempty"`
+	CustomAntigravityExe string                   `json:"customAntigravityExe,omitempty"`
+	CustomCodexExe       string                   `json:"customCodexExe,omitempty"`
+	SyncUserEnv          bool                     `json:"syncUserEnv"`
+	MinimizeToTray       bool                     `json:"minimizeToTray"`
+	DailyRouting         SelectionPolicy          `json:"dailyRouting"`
+	AIRouting            SelectionPolicy          `json:"aiRouting"`
+	AutoOptimizeDaily    *bool                    `json:"autoOptimizeDaily,omitempty"`
+	DailyManualNode      string                   `json:"dailyManualNode,omitempty"`
+	AutoOptimizeNode     *bool                    `json:"autoOptimizeNode,omitempty"`
+	AutoSyncOnChange     *bool                    `json:"autoSyncOnChange,omitempty"`
+	NodeSelectionMode    string                   `json:"nodeSelectionMode,omitempty"` // "auto" or "manual"
+	ManualNodeName       string                   `json:"manualNodeName,omitempty"`
+	DelayTestURL         string                   `json:"delayTestURL,omitempty"`
+	SpeedTestURL         string                   `json:"speedTestURL,omitempty"`
+	SpeedTestMaxMB       int                      `json:"speedTestMaxMB,omitempty"`
+	BackgroundNetwork    *BackgroundNetworkPolicy `json:"backgroundNetwork,omitempty"`
+	ProxyChains          []clashscript.Chain      `json:"proxyChains,omitempty"`
+	SiteRoutes           []clashscript.SiteRoute  `json:"siteRoutes,omitempty"`
+	AppRoutes            []AppRouteRule           `json:"appRoutes,omitempty"`
 }
 
 // AppRouteRule is one user-defined process policy.
@@ -340,6 +341,10 @@ func cloneConfig(cfg AppConfig) AppConfig {
 		v := *cfg.AutoSyncOnChange
 		out.AutoSyncOnChange = &v
 	}
+	if cfg.BackgroundNetwork != nil {
+		v := *cfg.BackgroundNetwork
+		out.BackgroundNetwork = &v
+	}
 	return out
 }
 
@@ -366,6 +371,10 @@ func defaultAppConfig() AppConfig {
 }
 
 func fillAppDefaults(cfg *AppConfig) {
+	if cfg.BackgroundNetwork == nil {
+		p := cfg.BackgroundNetworkPermissions()
+		cfg.BackgroundNetwork = &p
+	}
 	if cfg.AutoOptimizeDaily == nil {
 		cfg.AutoOptimizeDaily = BoolPtr(true)
 	}
@@ -842,7 +851,7 @@ func normalizeAppRoutes(in []AppRouteRule) []AppRouteRule {
 				continue
 			}
 			rule.Node, rule.Provider = "", ""
-		case "dedicated", "proxy", "direct":
+		case "dedicated", "proxy", clashscript.PolicyProxyOnly, "direct":
 			rule.Node, rule.Provider = "", ""
 		case "node":
 			if !appRouteIDRe.MatchString(rule.Provider) || !clashscript.ValidNode(rule.Node) {

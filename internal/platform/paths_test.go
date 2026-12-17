@@ -1,6 +1,8 @@
 package platform
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 
@@ -17,6 +19,24 @@ func TestConfigBaseDirHonorsProxyBoxHome(t *testing.T) {
 	want := dir
 	if got != want {
 		t.Fatalf("config %s want %s", got, want)
+	}
+}
+
+func TestNewPrivacyConfigDirectoryIsOwnerOnlyOnPOSIX(t *testing.T) {
+	if !brand.Stealth() || runtime.GOOS == "windows" {
+		t.Skip("POSIX privacy default")
+	}
+	dir := filepath.Join(t.TempDir(), "private")
+	t.Setenv(brand.Current().HomeEnvVar, dir)
+	if _, err := ConfigBaseDir(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		t.Fatalf("config directory is not owner-only: %04o", info.Mode().Perm())
 	}
 }
 

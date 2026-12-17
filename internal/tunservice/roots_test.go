@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"proxy-box/internal/brand"
 )
 
 func TestRootsIncludeAppDirAndMacResources(t *testing.T) {
@@ -50,7 +52,7 @@ func TestListenPublishesAddress(t *testing.T) {
 	}
 }
 
-func TestResolveMihomoPrefersAppDir(t *testing.T) {
+func TestResolveMihomoRespectsProfile(t *testing.T) {
 	app := t.TempDir()
 	core := t.TempDir()
 	beside := filepath.Join(app, BinaryName())
@@ -62,8 +64,12 @@ func TestResolveMihomoPrefersAppDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := resolveMihomo(core, filepath.Join(app, "ProxyBox"))
-	if got != beside {
-		t.Fatalf("beside %s", got)
+	want := beside
+	if brand.Stealth() {
+		want = inCore
+	}
+	if got != want {
+		t.Fatalf("where to locate core: %q, want %q", got, want)
 	}
 	got = resolveMihomo(core, filepath.Join(t.TempDir(), "ProxyBox"))
 	if got != inCore {

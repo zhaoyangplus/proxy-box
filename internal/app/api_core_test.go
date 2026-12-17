@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"proxy-box/internal/clashscript"
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
 	"proxy-box/internal/detector"
@@ -41,8 +42,8 @@ func TestResponsesOmitSecret(t *testing.T) {
 		browseResponse{},
 		nodeDelayResponse{OK: true, NodeName: "US01", DelayMs: 42, Tested: true},
 		subsUpdateResponse{
-			Subscriptions: []configstore.Subscription{sub},
-			Results:       []subUpdateItem{{ID: "abc", OK: false, Error: "订阅下载失败"}},
+			subsResponse: subsResponse{Subscriptions: []configstore.Subscription{sub}},
+			Results:      []subUpdateItem{{ID: "abc", OK: false, Error: "订阅下载失败"}},
 		},
 		snap,
 		sseEvent{Type: "sync", Snapshot: &snap, Core: &coreEvent{Phase: "running", Message: "内核已启动"}},
@@ -326,5 +327,37 @@ func TestApplySystemProxyRefusesWhenCoreStopped(t *testing.T) {
 	}
 	if settings.SystemProxy {
 		t.Fatal("system proxy stayed on")
+	}
+}
+
+func TestCoreModeAPICannotBypassSavedProxyOnlyRules(t *testing.T) {
+	for _, policyKind := range []string{"site", "app"} {
+		t.Run(policyKind, func(t *testing.T) {
+			useTempConfig(t)
+			if err := configstore.UpdateConfig(func(cfg *configstore.AppConfig) error {
+				if policyKind == "site" {
+					cfg.SiteRoutes = []clashscript.SiteRoute{{Enabled: true, Domain: "private.example", MatchMode: "exact", Policy: clashscript.PolicyProxyOnly}}
+				} else {
+					cfg.AppRoutes = []configstore.AppRouteRule{{Enabled: true, ID: "edit", ExeName: "Editor.exe", MatchMode: "name", Policy: clashscript.PolicyProxyOnly}}
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			// The application must guard the persisted config even if the core
+			// has not loaded those rules yet (e.g. during startup).
+			fc := &fakeCore{mode: core.ModeRule}
+			a := &appRuntime{core: fc}
+			for _, body := range []string{`{"mode":" DIRECT "}`, `{"mode":"global"}`} {
+				rec := postJSON(a.handleCoreMode, body)
+				if rec.Code == http.StatusOK || !strings.Contains(rec.Body.String(), core.ErrProxyOnlyRequiresRule.Error()) {
+					t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+				}
+			}
+			s, err := configstore.LoadCoreSettings()
+			if err != nil || s.Mode != core.ModeRule || len(fc.modes) != 0 {
+				t.Fatalf("blocked switches affected core/disk: %+v %v modes=%v", viewSettings(s), err, fc.modes)
+			}
+		})
 	}
 }

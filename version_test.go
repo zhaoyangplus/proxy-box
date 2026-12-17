@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-func TestEmbeddedVersionMatchesVERSIONFile(t *testing.T) {
-	disk, err := os.ReadFile("VERSION")
+func TestEmbeddedVersionMatchesActiveVersionFile(t *testing.T) {
+	disk, err := os.ReadFile(activeVersionFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,28 +20,38 @@ func TestEmbeddedVersionMatchesVERSIONFile(t *testing.T) {
 		t.Fatalf("appVersion %q want %q", appVersion, want)
 	}
 	if !versionPattern.MatchString(want) {
-		t.Fatalf("VERSION %q", want)
+		t.Fatalf("%s %q", activeVersionFile, want)
 	}
 }
 
 func TestVersionFlagPrintsEmbeddedVersion(t *testing.T) {
-	disk, err := os.ReadFile("VERSION")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "Proxy Box " + strings.TrimSpace(string(disk))
-	output, err := exec.Command("go", "run", ".", "--version").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(string(output)) != want {
-		t.Fatalf("--version printed %q", output)
+	for _, tc := range []struct {
+		name, file string
+		args       []string
+	}{
+		{name: "Proxy Box", file: "VERSION", args: []string{"run", ".", "--version"}},
+		{name: "Proxy Box Privacy", file: "PRIVACY_VERSION", args: []string{"run", "-tags", "stealth", ".", "--version"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			disk, err := os.ReadFile(tc.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := tc.name + " " + strings.TrimSpace(string(disk))
+			output, err := exec.Command("go", tc.args...).CombinedOutput()
+			if err != nil || strings.TrimSpace(string(output)) != want {
+				t.Fatalf("--version printed %q, want %q (%v)", output, want, err)
+			}
+		})
 	}
 }
 
 func TestParseEmbeddedVersion(t *testing.T) {
 	if parseEmbeddedVersion("  v2.3.0\n") != "v2.3.0" {
 		t.Fatal("trim")
+	}
+	if parseEmbeddedVersion("v3.0.3.1\n") != "v3.0.3.1" || parseEmbeddedVersion("v3.0.3.1.2") != fallbackVersion {
+		t.Fatal("revision")
 	}
 	if parseEmbeddedVersion("v1.2") != fallbackVersion || parseEmbeddedVersion("1.2.3") != fallbackVersion || parseEmbeddedVersion("v1.2.3-rc.1") != fallbackVersion {
 		t.Fatal("fallback")

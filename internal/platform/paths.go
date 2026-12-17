@@ -52,7 +52,11 @@ func overrideConfigDir() (string, bool, error) {
 }
 
 func ensure(dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	mode := os.FileMode(0755)
+	if brand.Stealth() {
+		mode = 0700
+	}
+	if err := os.MkdirAll(dir, mode); err != nil {
 		return "", err
 	}
 	return dir, nil

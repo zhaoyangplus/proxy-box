@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -60,6 +61,7 @@ type Status struct {
 // Manager owns config.yaml, the mihomo process, and its kill-on-close job.
 type Manager struct {
 	dir         string
+	configMu    sync.Mutex // serializes mode switches, reloads, and the start of a new generation
 	mu          sync.Mutex
 	phase       phase
 	generation  int
@@ -105,15 +107,18 @@ func NewManager(coreDir string) *Manager {
 // Start renders the config, launches mihomo hidden, and waits until /version answers.
 // The returned ports are the ones actually bound. A second Start fails until Stop.
 func (m *Manager) Start(ctx context.Context, binaryPath string, params ConfigParams, providers []ProviderSpec) (st Status, err error) {
+	m.configMu.Lock()
 	m.mu.Lock()
 	if m.phase != phaseStopped {
 		m.mu.Unlock()
+		m.configMu.Unlock()
 		return Status{}, ErrAlreadyRunning
 	}
 	gen := m.generation + 1
 	m.generation = gen
 	m.phase = phaseStarting
 	m.mu.Unlock()
+	m.configMu.Unlock()
 
 	defer func() {
 		if err == nil {
@@ -159,6 +164,10 @@ func (m *Manager) Start(ctx context.Context, binaryPath string, params ConfigPar
 	params.ControllerPort = ports.Controller
 	params.AIDedicatedPort = ports.AIDedicated
 	params.SpeedTestPort = ports.SpeedTest
+	params.Mode, err = normalizeMode(params.Mode, true)
+	if err != nil {
+		return Status{}, err
+	}
 	body, err := Render(params, providers)
 	if err != nil {
 		return Status{}, err
@@ -172,7 +181,7 @@ func (m *Manager) Start(ctx context.Context, binaryPath string, params ConfigPar
 	if providerKey != "" {
 		// Start only the authenticated loopback controller. No proxy listener
 		// should accept traffic before the encrypted providers are loaded.
-		initial = fmt.Sprintf("external-controller: '127.0.0.1:%d'\nsecret: %s\n", ports.Controller, yamlSingle(params.Secret))
+		initial = protectedBootstrapConfig(ports.Controller, params.Secret)
 	}
 	if err = writeFileAtomic(configPath, []byte(initial)); err != nil {
 		return Status{}, err
@@ -214,7 +223,7 @@ func (m *Manager) Start(ctx context.Context, binaryPath string, params ConfigPar
 	}
 	m.viaTun = helper != nil
 	m.run = child
-	m.params = params
+	m.params = cloneRoutingParams(params)
 	m.providers = cloneProviders(providers)
 	m.ports = ports
 	m.configPath = configPath
@@ -361,6 +370,13 @@ func (m *Manager) Stop() error {
 
 // Reload stores the keyless configuration and applies it by path or private payload.
 func (m *Manager) Reload(ctx context.Context, params ConfigParams, providers []ProviderSpec) error {
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
+	return m.reload(ctx, params, providers)
+}
+
+// Caller holds configMu so a mode switch cannot race protection going live.
+func (m *Manager) reload(ctx context.Context, params ConfigParams, providers []ProviderSpec) error {
 	m.mu.Lock()
 	if m.phase != phaseRunning || (m.run == nil && !m.viaTun) {
 		m.mu.Unlock()
@@ -370,8 +386,9 @@ func (m *Manager) Reload(ctx context.Context, params ConfigParams, providers []P
 	params.ControllerPort = m.ports.Controller
 	params.AIDedicatedPort = m.ports.AIDedicated
 	params.SpeedTestPort = m.ports.SpeedTest
+	current := m.params
 	if strings.TrimSpace(params.Mode) == "" {
-		params.Mode = m.params.Mode
+		params.Mode = current.Mode
 	}
 	if params.Secret == "" {
 		params.Secret = m.params.Secret
@@ -380,6 +397,17 @@ func (m *Manager) Reload(ctx context.Context, params ConfigParams, providers []P
 	path := m.configPath
 	m.mu.Unlock()
 
+	mode, err := normalizeMode(params.Mode, true)
+	if err != nil {
+		return err
+	}
+	params.Mode = mode
+	// Enter Rule before adding protection; remove protection in Rule before
+	// leaving it. A combined reload must not bypass the same mode checks.
+	if (mode != ModeRule && current.HasProxyOnlyRoutes()) ||
+		(current.Mode != "" && current.Mode != ModeRule && params.HasProxyOnlyRoutes()) {
+		return ErrProxyOnlyRequiresRule
+	}
 	body, err := Render(params, providers)
 	if err != nil {
 		return err
@@ -405,7 +433,7 @@ func (m *Manager) Reload(ctx context.Context, params ConfigParams, providers []P
 	}
 	m.mu.Lock()
 	if m.phase == phaseRunning {
-		m.params = params
+		m.params = cloneRoutingParams(params)
 		m.providers = cloneProviders(providers)
 	}
 	m.mu.Unlock()
@@ -418,6 +446,8 @@ func (m *Manager) SwitchMode(ctx context.Context, mode string) error {
 	if err != nil {
 		return err
 	}
+	m.configMu.Lock()
+	defer m.configMu.Unlock()
 	m.mu.Lock()
 	if m.phase != phaseRunning || (m.run == nil && !m.viaTun) {
 		m.mu.Unlock()
@@ -430,28 +460,29 @@ func (m *Manager) SwitchMode(ctx context.Context, mode string) error {
 	secret := m.params.Secret
 	m.mu.Unlock()
 
+	if mode != ModeRule && params.HasProxyOnlyRoutes() {
+		return ErrProxyOnlyRequiresRule
+	}
 	// The dedicated listener switches between custom rules and a fixed proxy.
-	if (len(params.AppRoutes) > 0 || len(params.SiteRoutes) > 0) && (mode == ModeRule) != (params.Mode == ModeRule) {
-		params.Mode = mode
-		return m.Reload(ctx, params, providers)
-	}
-	if err := patchMode(ctx, port, secret, mode); err != nil {
-		return err
-	}
+	reload := (len(params.AppRoutes) > 0 || len(params.SiteRoutes) > 0) && (mode == ModeRule) != (params.Mode == ModeRule)
 	params.Mode = mode
+	if reload {
+		return m.reload(ctx, params, providers)
+	}
 	body, err := Render(params, providers)
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(path, []byte(body)); err != nil {
+	if err := patchMode(ctx, port, secret, mode); err != nil {
 		return err
 	}
+	// The controller already switched, even if persisting the file fails.
 	m.mu.Lock()
 	if m.phase == phaseRunning {
 		m.params.Mode = mode
 	}
 	m.mu.Unlock()
-	return nil
+	return writeFileAtomic(path, []byte(body))
 }
 
 // Status returns the latest snapshot. It does not call the controller.
@@ -483,6 +514,12 @@ func cloneProviders(in []ProviderSpec) []ProviderSpec {
 	out := make([]ProviderSpec, len(in))
 	copy(out, in)
 	return out
+}
+
+func cloneRoutingParams(p ConfigParams) ConfigParams {
+	p.AppRoutes = slices.Clone(p.AppRoutes)
+	p.SiteRoutes = slices.Clone(p.SiteRoutes)
+	return p
 }
 
 func waitReady(ctx context.Context, port int, secret string) (string, error) {

@@ -1,4 +1,4 @@
-//go:build linux && cgo && !webonly
+//go:build linux && cgo && !webonly && !stealth
 
 package desktop
 

@@ -15,6 +15,7 @@ func startLocalAPIServer(hub *sseHub, rt *appRuntime, appUpdater *updater.Update
 func newWebMux(hub *sseHub, rt *appRuntime, appUpdater *updater.Updater, onBeforeRestart, onAfterRestart func()) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServer(http.FS(ui.Files)))
+	mux.HandleFunc("/mark.png", handleActiveMark)
 	mux.HandleFunc("/api/events", handleEvents(hub))
 	mux.HandleFunc("/api/version", handleVersion(appUpdater))
 	mux.HandleFunc("/api/snapshot", func(w http.ResponseWriter, r *http.Request) {
@@ -41,6 +42,25 @@ func newWebMux(hub *sseHub, rt *appRuntime, appUpdater *updater.Updater, onBefor
 	mux.HandleFunc("/api/open-url", handleOpenURL)
 	registerUpdateRoutes(mux, hub, appUpdater, onBeforeRestart, onAfterRestart)
 	return mux
+}
+
+// handleActiveMark serves the build profile's mark. Keeping it out of the
+// embedded Files set prevents stealth binaries from carrying official artwork.
+func handleActiveMark(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "image/png")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	_, _ = w.Write(ui.Mark())
 }
 
 // registerRuntimeRoutes exposes core and routing controls on both hosts.

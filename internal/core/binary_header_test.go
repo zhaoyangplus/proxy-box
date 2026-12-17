@@ -119,7 +119,7 @@ func TestWindowsImportRejectsGzAndWrongArch(t *testing.T) {
 	dir := t.TempDir()
 	gz := filepath.Join(t.TempDir(), "m.gz")
 	writeGz(t, gz, []byte("MZhello"))
-	if _, err := ImportBinary(gz, dir); err == nil {
+	if _, err := importBinaryWithHash(gz, dir, ""); err == nil {
 		t.Fatal("expected extension error")
 	}
 	wrong := uint16(0xAA64)
@@ -130,14 +130,14 @@ func TestWindowsImportRejectsGzAndWrongArch(t *testing.T) {
 	if err := os.WriteFile(src, fakePE(wrong), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ImportBinary(src, dir); !errors.Is(err, ErrNoPE) {
+	if _, err := importBinaryWithHash(src, dir, ""); !errors.Is(err, ErrNoPE) {
 		t.Fatalf("wrong arch %v", err)
 	}
 	good := filepath.Join(t.TempDir(), "good.exe")
 	if err := os.WriteFile(good, hostHeader(), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ImportBinary(good, dir); err != nil {
+	if _, err := importBinaryWithHash(good, dir, ""); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -98,6 +98,7 @@ type subScheduler struct {
 	update func(context.Context, configstore.Subscription) (configstore.Subscription, error)
 	after  func()
 	flight *subFlight
+	allow  func() bool
 
 	mu    sync.Mutex
 	holds map[string]backoffHold
@@ -128,7 +129,7 @@ func (s *subScheduler) clock() time.Time {
 
 // RunOnce updates every due subscription. A busy id is skipped and does not change its backoff.
 func (s *subScheduler) RunOnce(ctx context.Context) {
-	if s == nil || s.load == nil || s.update == nil {
+	if s == nil || s.load == nil || s.update == nil || (s.allow != nil && !s.allow()) {
 		return
 	}
 	if ctx == nil {
@@ -140,7 +141,7 @@ func (s *subScheduler) RunOnce(ctx context.Context) {
 	}
 	ran := false
 	for _, sub := range subs {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || (s.allow != nil && !s.allow()) {
 			break
 		}
 		now := s.clock()
@@ -230,6 +231,7 @@ func startSubScheduler(a *appRuntime) *subScheduler {
 	s.load = configstore.LoadSubscriptions
 	s.update = a.updateSubscription
 	s.after = a.broadcastSubs
+	s.allow = func() bool { return backgroundNetworkPermissions().SubscriptionRefresh }
 	s.Start()
 	return s
 }

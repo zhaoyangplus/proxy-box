@@ -112,6 +112,21 @@
 
   PB.openUpdate = function () {
     var current = (PB.state && PB.state.version) || "";
+    if (!PB.state.platform) {
+      return PB.refreshVersion().then(function () {
+        if (PB.state.platform) return PB.openUpdate();
+        PB.toast("无法读取版本信息，请稍后重试", "err");
+      });
+    }
+    if (!globalThis.PBUtil.canSelfUpdate(PB.state.platform)) {
+      PB.openSheet({
+        title: "关于 Proxy Box",
+        sub: current ? "当前版本 " + current : "版本信息不可用",
+        body: globalThis.PBUtil.MANUAL_UPDATE_HINT,
+        actions: [{ label: "关闭" }]
+      });
+      return;
+    }
     PB.openSheet({
       title: "软件更新",
       sub: current ? "当前版本 " + current : "正在读取当前版本",

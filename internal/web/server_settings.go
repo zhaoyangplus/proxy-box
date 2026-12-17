@@ -18,7 +18,7 @@ func RestrictSettings(save http.HandlerFunc) http.HandlerFunc {
 		}
 		for key := range fields {
 			switch key {
-			case "autoOptimizeNode", "autoOptimizeDaily", "dailyRouting", "aiRouting", "delayTestURL", "speedTestURL", "speedTestMaxMB":
+			case "autoOptimizeNode", "autoOptimizeDaily", "dailyRouting", "aiRouting", "delayTestURL", "speedTestURL", "speedTestMaxMB", "backgroundNetwork":
 			default:
 				writeGuardError(w, 403, "服务器模式不支持该设置")
 				return

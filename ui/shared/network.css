@@ -46,6 +46,8 @@
 .conn-data { display: grid; grid-template-columns: auto 1fr; margin: 0; gap: 14px; }
 .conn-data dd { color: var(--label); margin: 0; text-align: right; overflow-wrap: anywhere; }
 .policy-sections { justify-content: space-between; }
+.policy-sections .proxy-only-note { flex-basis: 100%; margin: 0; }
+.route-seg .seg-btn[data-v="proxy-only"] { --btn-tint: var(--blue-text); }
 .site-icon { display: grid; place-items: center; border-radius: 12px; background: var(--blue-soft); color: var(--blue); width: 38px; height: 38px; }
 .site-icon .i { width: 22px; height: 22px; }
 .site-via { max-width: 34%; }

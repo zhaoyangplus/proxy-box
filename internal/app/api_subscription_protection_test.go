@@ -14,6 +14,36 @@ import (
 	"proxy-box/internal/configstore"
 )
 
+func TestBatchRefreshKeepsSubscriptionProtection(t *testing.T) {
+	useTempConfig(t)
+	rt := testAppRuntime(t)
+	rt.core = &fakeCore{}
+	rt.coreDir = t.TempDir()
+	rt.proxyURLs = func() []string { return nil }
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("proxies:\n  - {name: sample, type: http, server: 127.0.0.1, port: 1}\n"))
+	}))
+	defer srv.Close()
+	sub := configstore.Subscription{ID: "abc", Name: "sample", Enabled: true, URL: srv.URL + "/private-key", UserAgent: "private-agent"}
+	if err := configstore.SaveSubscriptions([]configstore.Subscription{sub}); err != nil {
+		t.Fatal(err)
+	}
+	if err := configstore.ChangeSubscriptionProtection("enable", "local-test-password", rt.coreDir); err != nil {
+		t.Fatal(err)
+	}
+	rec := postJSON(rt.handleSubsUpdate, `{}`)
+	var body subsUpdateResponse
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil || !body.Protected || body.Locked {
+		t.Fatal("batch refresh lost the protection state")
+	}
+	if len(body.Results) != 1 || !body.Results[0].OK || len(body.Subscriptions) != 1 || body.Subscriptions[0].NodeCount != 1 {
+		t.Fatal("expected the encrypted subscription to refresh")
+	}
+	if strings.Contains(rec.Body.String(), "private-") || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("batch refresh exposed a protected field or allowed caching")
+	}
+}
+
 func TestSubscriptionProtectionRoundTrip(t *testing.T) {
 	useTempConfig(t)
 	dir, err := configstore.BaseDir()

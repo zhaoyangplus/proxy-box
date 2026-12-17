@@ -33,8 +33,8 @@ type subUpdateItem struct {
 }
 
 type subsUpdateResponse struct {
-	Subscriptions []configstore.Subscription `json:"subscriptions"`
-	Results       []subUpdateItem            `json:"results"`
+	subsResponse
+	Results []subUpdateItem `json:"results"`
 }
 
 type subResponse struct {
@@ -55,7 +55,7 @@ func (a *appRuntime) handleSubs(rw http.ResponseWriter, r *http.Request) {
 			writeUserErr(rw, err)
 			return
 		}
-		web.WriteJSON(rw, http.StatusOK, subsResponse{Subscriptions: subscriptionViews(subs), Protected: configstore.SubscriptionProtectionEnabled()})
+		web.WriteJSON(rw, http.StatusOK, subscriptionListView(subs))
 	case http.MethodPost:
 		a.createSub(rw, r)
 	case http.MethodPut:
@@ -118,7 +118,7 @@ func (a *appRuntime) createSub(rw http.ResponseWriter, r *http.Request) {
 		writeUserErr(rw, err)
 		return
 	}
-	web.WriteJSON(rw, http.StatusOK, subResponse{OK: true, Subscription: subscriptionView(sub)})
+	web.WriteJSON(rw, http.StatusOK, subscriptionResult(sub))
 }
 
 func (a *appRuntime) updateSubFields(rw http.ResponseWriter, r *http.Request) {
@@ -212,7 +212,7 @@ func (a *appRuntime) updateSubFields(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.noteProviderCounts(r.Context())
-	web.WriteJSON(rw, http.StatusOK, subResponse{OK: true, Subscription: subscriptionView(sub)})
+	web.WriteJSON(rw, http.StatusOK, subscriptionResult(sub))
 }
 
 func (a *appRuntime) deleteSub(rw http.ResponseWriter, r *http.Request) {
@@ -319,7 +319,7 @@ func (a *appRuntime) handleSubsUpdate(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if idx := subIndex(subs, id); idx >= 0 {
-			web.WriteJSON(rw, http.StatusOK, subResponse{OK: true, Subscription: subscriptionView(subs[idx])})
+			web.WriteJSON(rw, http.StatusOK, subscriptionResult(subs[idx]))
 			return
 		}
 		writeUserErr(rw, errors.New("订阅已删除"))
@@ -332,7 +332,7 @@ func (a *appRuntime) handleSubsUpdate(rw http.ResponseWriter, r *http.Request) {
 		}
 		results = append(results, subUpdateItem{ID: d.sub.ID, OK: d.err == nil, Error: publicErr(d.err)})
 	}
-	web.WriteJSON(rw, http.StatusOK, subsUpdateResponse{Subscriptions: subscriptionViews(subs), Results: results})
+	web.WriteJSON(rw, http.StatusOK, subsUpdateResponse{subsResponse: subscriptionListView(subs), Results: results})
 }
 
 func validateSubURL(raw string) error {

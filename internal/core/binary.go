@@ -41,6 +41,12 @@ var maxEXEBytes int64 = 96 << 20
 var (
 	ErrHashMismatch = errors.New("sha256 mismatch")
 	ErrNoPE         = errors.New("file is not a PE executable")
+	// ErrPrivacyCoreUnavailable means a source-only Privacy build has no verified local mihomo.
+	ErrPrivacyCoreUnavailable = errors.New("Privacy source build requires a verified local official mihomo; runtime downloads are disabled")
+	// ErrEmbeddedBinaryManaged means a packaged Privacy build does not accept a replacement core.
+	ErrEmbeddedBinaryManaged = errors.New("the Privacy package manages its embedded mihomo; manual import is disabled")
+	// ErrEmbeddedBinaryInstall wraps a failure to prepare the official core offline.
+	ErrEmbeddedBinaryInstall = errors.New("could not prepare the embedded official mihomo offline")
 
 	currentExecutable = os.Executable
 	assetURL          = AssetURL
@@ -159,11 +165,14 @@ var downloadResumes atomic.Int64
 // ProgressFunc reports bytes written. total is the response length, or AssetSize when the response omits it.
 type ProgressFunc func(downloaded, total int64)
 
-// EnsureBinary returns the mihomo binary for this OS and architecture.
+// HasEmbeddedBinary reports whether an official core is built into this host.
+func HasEmbeddedBinary() bool { return hasEmbeddedBinary }
+
+// ensureStandardBinary returns the mihomo binary for this OS and architecture.
 // It checks beside the current executable, then coreDir, then platform.CoreDir,
 // then each reachable proxy URL, then a direct download.
-// A downloaded archive must match AssetSHA256, and the binary must match this platform.
-func EnsureBinary(ctx context.Context, coreDir string, proxyURLs []string, onProgress ProgressFunc) (string, error) {
+// Downloads are pinned at both the archive and extracted executable levels.
+func ensureStandardBinary(ctx context.Context, coreDir string, proxyURLs []string, onProgress ProgressFunc) (string, error) {
 	if !haveCore {
 		return "", fmt.Errorf("no mihomo asset for %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
@@ -229,14 +238,16 @@ func sourceLabel(raw string) string {
 	return u.Host
 }
 
-// ImportBinary copies a user-chosen binary into coreDir.
-// Windows accepts .exe and .zip. Other systems accept a bare binary, .gz, and .zip, and chmod 0755.
-func ImportBinary(srcPath, coreDir string) (string, error) {
-	if err := os.MkdirAll(coreDir, 0755); err != nil {
+func importBinaryWithHash(srcPath, coreDir, expected string) (string, error) {
+	mode := os.FileMode(0755)
+	if expected != "" {
+		mode = 0700
+	}
+	if err := os.MkdirAll(coreDir, mode); err != nil {
 		return "", err
 	}
 	dest := filepath.Join(coreDir, BinaryFileName)
-	if err := importSource(srcPath, dest); err != nil {
+	if err := importSourceWithHash(srcPath, dest, expected); err != nil {
 		return "", err
 	}
 	abs, err := filepath.Abs(dest)
@@ -246,34 +257,30 @@ func ImportBinary(srcPath, coreDir string) (string, error) {
 	return abs, nil
 }
 
-func importSource(srcPath, dest string) error {
+func importSourceWithHash(srcPath, dest, expected string) error {
 	switch strings.ToLower(filepath.Ext(srcPath)) {
 	case ".zip":
-		return extractZip(srcPath, dest)
+		return extractZipWithHash(srcPath, dest, expected)
 	case ".gz":
 		if runtime.GOOS == "windows" {
 			return importExtError(srcPath)
 		}
-		return extractGz(srcPath, dest)
+		return extractGzWithHash(srcPath, dest, expected)
 	default:
 		if runtime.GOOS == "windows" && strings.ToLower(filepath.Ext(srcPath)) != ".exe" {
 			return importExtError(srcPath)
 		}
-		return installFile(srcPath, dest)
+		f, err := os.Open(srcPath)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		return installBinaryWithHash(dest, f, expected)
 	}
 }
 
 func importExtError(srcPath string) error {
 	return fmt.Errorf("import %s: want .exe or .zip", filepath.Base(srcPath))
-}
-
-func installFile(src, dest string) error {
-	f, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return installBinary(dest, f)
 }
 
 func siblingBinary() (string, bool) {
@@ -355,6 +362,9 @@ func downloadAndInstall(ctx context.Context, coreDir, proxyURL string, onProgres
 }
 
 func downloadAndInstallSource(ctx context.Context, coreDir string, src assetSource, proxyURL string, onProgress ProgressFunc) (string, error) {
+	if assetBinarySHA == "" {
+		return "", errors.New("missing trusted core executable checksum")
+	}
 	zipPath := filepath.Join(coreDir, AssetName+".tmp")
 	if err := downloadAssetSource(ctx, zipPath, src, proxyURL, onProgress); err != nil {
 		if errors.Is(err, ErrHashMismatch) || fileSize(zipPath) > maxAssetBytes {
@@ -366,9 +376,9 @@ func downloadAndInstallSource(ctx context.Context, coreDir string, src assetSour
 	dest := filepath.Join(coreDir, BinaryFileName)
 	var extractErr error
 	if currentCore.Archive == archiveGz {
-		extractErr = extractGz(zipPath, dest)
+		extractErr = extractGzWithHash(zipPath, dest, assetBinarySHA)
 	} else {
-		extractErr = extractZip(zipPath, dest)
+		extractErr = extractZipWithHash(zipPath, dest, assetBinarySHA)
 	}
 	if extractErr != nil {
 		return "", extractErr
@@ -687,7 +697,7 @@ func httpClient(proxyURL string) (*http.Client, error) {
 	return &http.Client{Transport: tr}, nil
 }
 
-func extractZip(zipPath, dest string) error {
+func extractZipWithHash(zipPath, dest, expected string) error {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return err
@@ -702,10 +712,14 @@ func extractZip(zipPath, dest string) error {
 		return err
 	}
 	defer rc.Close()
-	return installBinary(dest, rc)
+	return installBinaryWithHash(dest, rc, expected)
 }
 
 func extractGz(gzPath, dest string) error {
+	return extractGzWithHash(gzPath, dest, "")
+}
+
+func extractGzWithHash(gzPath, dest, expected string) error {
 	f, err := os.Open(gzPath)
 	if err != nil {
 		return err
@@ -716,7 +730,7 @@ func extractGz(gzPath, dest string) error {
 		return err
 	}
 	defer zr.Close()
-	return installBinary(dest, io.LimitReader(zr, maxEXEBytes+1))
+	return installBinaryWithHash(dest, zr, expected)
 }
 
 func chooseMember(files []*zip.File) (*zip.File, error) {
@@ -748,61 +762,69 @@ func chooseMember(files []*zip.File) (*zip.File, error) {
 	return chosen, nil
 }
 
-func installBinary(dest string, r io.Reader) error {
-	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+func installBinaryWithHash(dest string, r io.Reader, expected string) error {
+	return installBinaryAndPublish(dest, r, expected, moveReplace)
+}
+
+// Stage the exact verified bytes beside the destination and publish only once the
+// output is fully written, closed and executable.
+func installBinaryAndPublish(dest string, r io.Reader, expected string, publish func(string, string) error) error {
+	dir := filepath.Dir(dest)
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	tmp := dest + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0755)
+	f, err := os.CreateTemp(dir, ".core-install-*")
 	if err != nil {
 		return err
 	}
-	n, copyErr := io.Copy(f, io.LimitReader(r, maxEXEBytes+1))
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	h := sha256.New()
+	var out io.Writer = f
+	if expected != "" {
+		out = io.MultiWriter(f, h)
+	}
+	n, copyErr := io.Copy(out, io.LimitReader(r, maxEXEBytes+1))
 	syncErr := f.Sync()
 	closeErr := f.Close()
 	if copyErr != nil || syncErr != nil || closeErr != nil {
-		_ = os.Remove(tmp)
 		return errors.Join(copyErr, syncErr, closeErr)
 	}
 	if n > maxEXEBytes {
-		_ = os.Remove(tmp)
 		return fmt.Errorf("executable exceeds %d bytes", maxEXEBytes)
 	}
+	if expected != "" && !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), expected) {
+		return fmt.Errorf("extracted core: %w", ErrHashMismatch)
+	}
 	if !binaryHeaderOK(tmp) {
-		_ = os.Remove(tmp)
 		return ErrNoPE
 	}
-	if err := moveReplace(tmp, dest); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
 	if runtime.GOOS != "windows" {
-		if err := os.Chmod(dest, 0755); err != nil {
+		if err := os.Chmod(tmp, 0755); err != nil {
 			return err
 		}
 	}
-	return nil
+	return publish(tmp, dest)
 }
 
 func writeFileAtomic(dest string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+	dir := filepath.Dir(dest)
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	tmp := dest + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0644)
+	// The config contains the controller secret. Create a fresh, private file
+	// before replacing the previous version, even in an existing shared directory.
+	f, err := os.CreateTemp(dir, ".core-config-*")
 	if err != nil {
 		return err
 	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
 	_, writeErr := f.Write(data)
 	syncErr := f.Sync()
 	closeErr := f.Close()
 	if writeErr != nil || syncErr != nil || closeErr != nil {
-		_ = os.Remove(tmp)
 		return errors.Join(writeErr, syncErr, closeErr)
 	}
-	if err := moveReplace(tmp, dest); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return moveReplace(tmp, dest)
 }

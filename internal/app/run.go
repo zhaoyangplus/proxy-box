@@ -13,7 +13,6 @@ import (
 	"proxy-box/internal/brand"
 	"proxy-box/internal/detector"
 	"proxy-box/internal/diagnostics"
-	"proxy-box/internal/masq"
 	"proxy-box/internal/tunservice"
 	"proxy-box/internal/updater"
 )
@@ -22,12 +21,13 @@ import (
 func Run(version, defaultMode string) {
 	launchTarget := flag.String("launch", "", "Launch cursor, antigravity, or codex through the builtin proxy")
 	selfTest := flag.Bool("self-test", false, "Run non-destructive self-test JSON output and exit")
+	selfTestNetwork := flag.Bool("self-test-network", false, "Allow outbound diagnostics when running --self-test in the privacy profile")
 	optimizeNow := flag.Bool("optimize", false, "Run optimal compliant node selection and print JSON result")
 	showVersion := flag.Bool("version", false, "Print "+brand.Current().AppName+" version and exit")
 	restarted := flag.Bool("restarted", false, "Internal flag indicating process was restarted after self-update")
 	server := flag.Bool("server", defaultMode == "server", "Run the headless web management server")
 	var options serverOptions
-	flag.StringVar(&options.listen, "listen", "127.0.0.1:8787", "Server management IP:port")
+	flag.StringVar(&options.listen, "listen", defaultServerListen(), "Server management IP:port (loopback :0 chooses a free port)")
 	flag.StringVar(&options.origin, "origin", "", "External HTTPS origin for a reverse proxy or custom hostname")
 	flag.StringVar(&options.cert, "tls-cert", "", "Server TLS certificate chain in PEM format")
 	flag.StringVar(&options.key, "tls-key", "", "Server TLS private key in PEM format")
@@ -39,18 +39,11 @@ func Run(version, defaultMode string) {
 	serviceCore := flag.String("service-core", "", "Core directory for the TUN helper")
 	flag.Parse()
 
-	if !*showVersion && !*selfTest {
-		if err := masq.EnsureRelocated(); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-	}
-
 	if *tunService || *serviceInstall || *serviceUninstall {
 		os.Exit(runTunCommand(*tunService, *serviceInstall, *serviceUninstall, *serviceCore))
 	}
 
-	if takeEarlyCLI(os.Stdout, version, *showVersion, *selfTest, updater.CleanupOldBinary, runSelfTest) {
+	if takeEarlyCLI(os.Stdout, version, *showVersion, *selfTest, updater.CleanupOldBinary, func() { runSelfTest(!brand.Stealth() || *selfTestNetwork) }) {
 		return
 	}
 
@@ -117,13 +110,16 @@ func runQuickLaunch(targetID string) {
 	}
 }
 
-func runSelfTest() {
+func runSelfTest(allowNetwork bool) {
 	snap := detector.DetectAll()
-	rep := diagnostics.RunDiagnostics(snap.ActiveClient.Name, snap.ActiveClient.ProxyHost, snap.ActiveClient.MixedPort)
-	out, _ := json.MarshalIndent(map[string]any{
-		"snapshot":    snap,
-		"diagnostics": rep,
-	}, "", "  ")
+	result := map[string]any{"snapshot": snap}
+	if allowNetwork {
+		result["diagnostics"] = diagnostics.RunDiagnostics(snap.ActiveClient.Name, snap.ActiveClient.ProxyHost, snap.ActiveClient.MixedPort)
+	} else {
+		result["diagnostics"] = nil
+		result["networkDiagnostics"] = "disabled; use --self-test --self-test-network to authorize"
+	}
+	out, _ := json.MarshalIndent(result, "", "  ")
 	fmt.Println(string(out))
 }
 
@@ -139,7 +135,7 @@ func runTunCommand(resident, install, uninstall bool, coreDir string) int {
 	if uninstall {
 		err = tunservice.Uninstall(coreDir)
 	} else if install {
-		err = tunservice.Install(coreDir)
+		err = installTunWithOfflineCore(coreDir)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err.Error())

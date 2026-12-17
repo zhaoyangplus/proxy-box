@@ -7,6 +7,9 @@ import (
 	"strings"
 )
 
+// PolicyProxyOnly requires a real proxy for matching connections.
+const PolicyProxyOnly = "proxy-only"
+
 // SiteRoute uses the original node name inside the subscription, without
 // the display prefix added when more than one provider is enabled.
 type SiteRoute struct {
@@ -56,7 +59,7 @@ func (r *SiteRoute) Normalize() error {
 			return errors.New("请选择有效链路")
 		}
 		r.Node, r.Provider = "", ""
-	case "dedicated", "proxy", "direct":
+	case "dedicated", "proxy", PolicyProxyOnly, "direct":
 		r.Node = ""
 		r.Provider = ""
 	case "node":

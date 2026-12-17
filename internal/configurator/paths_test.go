@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"proxy-box/internal/brand"
 )
 
 func TestSettingsPathsFollowGOOS(t *testing.T) {
@@ -90,13 +92,14 @@ func TestManagedEnvBlockUpsertAndRemove(t *testing.T) {
 	if !strings.Contains(body, "export FOO=bar") || !strings.Contains(body, "# user comment") {
 		t.Fatalf("user lines lost: %s", body)
 	}
-	if strings.Count(body, "# >>> proxy-box managed env >>>") != 1 || strings.Count(body, "# <<< proxy-box managed env <<<") != 1 {
+	backup := path + brand.Current().ConfigBackupSuffix
+	if strings.Count(body, envBlockStart) != 1 || strings.Count(body, envBlockEnd) != 1 {
 		t.Fatalf("markers = %s", body)
 	}
 	if !strings.Contains(body, `export HTTP_PROXY="http://127.0.0.1:27892"`) {
 		t.Fatalf("proxy line missing: %s", body)
 	}
-	bak := string(readTestFile(t, path+".proxy-box.bak"))
+	bak := string(readTestFile(t, backup))
 	if bak != original {
 		t.Fatalf("backup = %q", bak)
 	}
@@ -111,7 +114,7 @@ func TestManagedEnvBlockUpsertAndRemove(t *testing.T) {
 	if again != body || strings.Count(again, envBlockStart) != 1 {
 		t.Fatal("second upsert duplicated the block")
 	}
-	if bak := string(readTestFile(t, path+".proxy-box.bak")); bak != original {
+	if bak := string(readTestFile(t, backup)); bak != original {
 		t.Fatalf("unchanged upsert rewrote backup: %q", bak)
 	}
 
@@ -130,7 +133,7 @@ func TestManagedEnvBlockUpsertAndRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	left := string(readTestFile(t, path))
-	if strings.Contains(left, "proxy-box managed env") || strings.Contains(left, "HTTP_PROXY") {
+	if strings.Contains(left, envBlockStart) || strings.Contains(left, "HTTP_PROXY") {
 		t.Fatalf("block remained: %s", left)
 	}
 	if !strings.Contains(left, "export FOO=bar") || !strings.Contains(left, "# user comment") {
@@ -166,7 +169,7 @@ func TestCommentedManagedBlockKeepsToml(t *testing.T) {
 		t.Fatal(err)
 	}
 	left := string(readTestFile(t, path))
-	if !strings.Contains(left, "model = \"gpt\"") || strings.Contains(left, "proxy-box managed env") {
+	if !strings.Contains(left, "model = \"gpt\"") || strings.Contains(left, envBlockStart) {
 		t.Fatalf("after remove = %s", left)
 	}
 }

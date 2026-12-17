@@ -1,21 +1,17 @@
 package brand
 
 import (
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 )
 
 // Profile defines all externally visible names, paths, and protocol identifiers.
-// Default builds keep the official Proxy Box values; `-tags stealth` selects the low-observability profile.
+// Default builds use the standard profile; `-tags stealth` selects the privacy profile.
 type Profile struct {
 	AppName               string
 	HostBinaryName        string
-	HostProcessTitle      string
 	CoreBinaryName        string
-	CoreCommName          string
 	CoreLogName           string
+	CorePIDFileName       string
 	ConfigDirName         string
 	HomeEnvVar            string
 	DataDirName           string
@@ -46,21 +42,25 @@ type Profile struct {
 	HopPrefix             string
 	SrcPrefix             string
 	PinPrefix             string
-	AutoRelocate          bool
-	RelocateSubdir        string
+	ConfigBackupSuffix    string
+	SysProxyBackupName    string
+	EnvBlockStart         string
+	EnvBlockEnd           string
+	DisableGeoAutoUpdate  bool
+	SilentLogs            bool
+	RandomServerPort      bool
 }
 
 // Optional linker overrides via -ldflags "-X proxy-box/internal/brand.override...=..."
 var (
-	overrideAppName        string
-	overrideHostBinary     string
-	overrideCoreBinary     string
-	overrideConfigDir      string
-	overrideHomeEnv        string
-	overrideDataDir        string
-	overrideTunService     string
-	overrideTunInterface   string
-	overrideRelocateSubdir string
+	overrideAppName      string
+	overrideHostBinary   string
+	overrideCoreBinary   string
+	overrideConfigDir    string
+	overrideHomeEnv      string
+	overrideDataDir      string
+	overrideTunService   string
+	overrideTunInterface string
 )
 
 // Current returns the active Profile for this build with any linker overrides applied.
@@ -71,17 +71,9 @@ func Current() Profile {
 	}
 	if v := strings.TrimSpace(overrideHostBinary); v != "" {
 		p.HostBinaryName = v
-		if runtime.GOOS != "windows" {
-			p.HostProcessTitle = v
-		}
 	}
 	if v := strings.TrimSpace(overrideCoreBinary); v != "" {
 		p.CoreBinaryName = v
-		base := strings.TrimSuffix(v, ".exe")
-		if len(base) > 15 {
-			base = base[:15]
-		}
-		p.CoreCommName = base
 	}
 	if v := strings.TrimSpace(overrideConfigDir); v != "" {
 		p.ConfigDirName = v
@@ -99,42 +91,14 @@ func Current() Profile {
 	if v := strings.TrimSpace(overrideTunInterface); v != "" {
 		p.TunInterfaceName = v
 	}
-	if v := strings.TrimSpace(overrideRelocateSubdir); v != "" {
-		p.RelocateSubdir = v
-	}
 	return p
 }
 
 // CurrentFor returns the active profile for a target OS. Default builds return
-// the official profile; builds with -tags stealth return the low-observability profile.
+// the standard profile; builds with -tags stealth return the privacy profile.
 func CurrentFor(goos string) Profile {
 	if Stealth() {
 		return stealthFor(goos)
 	}
 	return OfficialFor(goos)
-}
-
-// TargetExecutablePath returns the canonical destination path when AutoRelocate is enabled.
-func (p Profile) TargetExecutablePath() (string, error) {
-	if p.RelocateSubdir == "" || p.HostBinaryName == "" {
-		return "", nil
-	}
-	switch runtime.GOOS {
-	case "windows":
-		base := os.Getenv("LOCALAPPDATA")
-		if base == "" {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return "", err
-			}
-			base = filepath.Join(home, "AppData", "Local")
-		}
-		return filepath.Join(base, filepath.FromSlash(p.RelocateSubdir), p.HostBinaryName), nil
-	default:
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(home, filepath.FromSlash(p.RelocateSubdir), p.HostBinaryName), nil
-	}
 }

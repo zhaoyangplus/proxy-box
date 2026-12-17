@@ -6,10 +6,24 @@ on:
       - "v*.*.*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  verify-main:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify the tagged commit belongs to main
+        run: |
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::Official releases require a commit from main."
+            exit 1
+          fi
+
   build-windows:
+    needs: verify-main
     env:
       CGO_ENABLED: "0"
     runs-on: windows-latest
@@ -45,6 +59,7 @@ jobs:
             dist/ProxyBox-windows-arm64.zip
 
   build-darwin:
+    needs: verify-main
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -70,6 +85,7 @@ jobs:
             dist/ProxyBox-darwin-arm64.zip
 
   build-linux-amd64:
+    needs: verify-main
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +111,7 @@ jobs:
             dist/ProxyBox-server-linux-amd64.tar.gz
 
   build-linux-arm64:
+    needs: verify-main
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -120,6 +137,8 @@ jobs:
             dist/ProxyBox-server-linux-arm64.tar.gz
 
   release:
+    permissions:
+      contents: write
     needs:
       - build-windows
       - build-darwin
