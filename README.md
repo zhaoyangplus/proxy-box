@@ -11,7 +11,7 @@
 **版本说明**　正式版从 `main` 发布，`feat/stealth-app` 单独维护可选的隐私功能。下方 v3.0.3 下载包尚未包含以下两项功能。
 
 - **[链式代理](#链式代理)**　将 2～4 个节点串成一条链路，可用于日常代理、专属通道，也可单独分配给某个应用或网站。
-- **[隐私模式](design/stealth-denoising-plan.md)**　保留 `stealth` 构建标签，以 Proxy Box Privacy 发布。官方 mihomo 编入主程序，首次启动离线验证和提取，不联网下载；默认不保存内核日志，不发起计划订阅刷新、后台 Geo 下载或自动探测。应用或网站可设为「仅走代理（失败即拒绝）」：进入代理并匹配的流量不会回退直连。它不是整机断网开关，也不隐藏节点 IP/SNI。
+- **[隐私模式](design/stealth-denoising-plan.md)**　保留 `stealth` 构建标签，以 Proxy Box Privacy 发布。官方 mihomo 编入主程序，首次启动离线验证和提取，不联网下载；默认不保存内核日志，不发起计划订阅刷新、后台 Geo 下载或自动探测。应用或网站可设为「仅走代理（失败即拒绝）」：进入代理并匹配的流量不会回退直连。它不是整机断网开关，也不隐藏节点 IP/SNI。独立隐私版以预发布单独发布，不进入 `main`，也不影响标准版的更新检查：[下载 Privacy v3.0.3.1](https://github.com/zhaoyangplus/proxy-box/releases/tag/privacy-v3.0.3.1)。
 
 ![总览中的双通道节点、实时流量曲线和路由模式](docs/images/overview.png)
 

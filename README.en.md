@@ -11,7 +11,7 @@
 **Release branches** · Official releases come from `main`. The `feat/stealth-app` branch maintains optional privacy features separately. The v3.0.3 downloads do not include either feature below.
 
 - **[Proxy chaining](#proxy-chaining)** lets you combine 2–4 nodes into a route for an entire channel or for specific apps and websites.
-- **[Privacy mode](design/stealth-denoising-plan.md)** keeps the legacy `stealth` build tag and ships as Proxy Box Privacy. It embeds the official mihomo executable and verifies and installs it offline. Scheduled subscription refreshes, background Geo downloads, and automatic probes are off by default. Optional proxy-only rules reject matching traffic received by the proxy rather than falling back to a direct connection. This is not a system-wide kill switch and does not hide node IPs or SNI.
+- **[Privacy mode](design/stealth-denoising-plan.md)** keeps the legacy `stealth` build tag and ships as Proxy Box Privacy. It embeds the official mihomo executable and verifies and installs it offline. Scheduled subscription refreshes, background Geo downloads, and automatic probes are off by default. Optional proxy-only rules reject matching traffic received by the proxy rather than falling back to a direct connection. This is not a system-wide kill switch and does not hide node IPs or SNI. The standalone Privacy edition is published as a pre-release on its own channel; it is not merged into `main` and does not change update checks for the standard edition: [Download Privacy v3.0.3.1](https://github.com/zhaoyangplus/proxy-box/releases/tag/privacy-v3.0.3.1).
 
 ![Overview with two independent channels, live traffic and routing controls](docs/images/overview.png)
 

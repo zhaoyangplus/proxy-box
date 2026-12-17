@@ -1,0 +1,266 @@
+name: Privacy Release
+
+# Privacy builds live on feat/stealth-app and use their own tag namespace.
+# The official `v*.*.*` tags and .github/workflows/release.yml stay untouched.
+on:
+  push:
+    tags:
+      - "privacy-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: privacy-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the tag matches PRIVACY_VERSION
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          version=$(tr -d '\r\n' < PRIVACY_VERSION)
+          standard=$(tr -d '\r\n' < VERSION)
+          if [ "$TAG" != "privacy-$version" ]; then
+            echo "::error::Privacy tag $TAG does not match PRIVACY_VERSION ($version); expected privacy-$version."
+            exit 1
+          fi
+          test -f "docs/privacy-release-$version.md"
+          echo "Privacy version $version (standard version stays $standard)"
+
+  build-windows:
+    needs: verify-tag
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: "0"
+      PROXYBOX_LIVE: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test and vet the privacy build tags
+        shell: bash
+        run: |
+          set -eu
+          go test -tags stealth ./...
+          go test -tags "webonly stealth" ./...
+          go vet -tags "webonly stealth" ./...
+      - name: Fetch pinned official mihomo cores
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          foreach ($arch in @('amd64', 'arm64')) {
+            go run ./scripts/fetch-mihomo.go windows $arch "dist/mihomo-windows-$arch.exe"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Build and verify Windows packages
+        shell: pwsh
+        run: |
+          .\build.ps1 -Stealth
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $native = (go env GOARCH).Trim()
+          foreach ($arch in @('amd64', 'arm64')) {
+            $out = Join-Path 'unpack' $arch
+            New-Item -ItemType Directory -Force -Path $out | Out-Null
+            Expand-Archive -LiteralPath "dist/ProxyBox-Privacy-windows-$arch.zip" -DestinationPath $out
+            foreach ($file in @('MIHOMO_NOTICE.txt', 'MIHOMO_LICENSE.txt')) {
+              if (-not (Test-Path (Join-Path $out $file) -PathType Leaf)) { throw "missing $file" }
+            }
+            if (Test-Path (Join-Path $out 'mihomo.exe')) { throw 'Privacy package contains an unexpected sidecar' }
+            $packageHost = Join-Path $out 'ProxyBox-Privacy.exe'
+            $digest = go run ./scripts/embed-mihomo.go verify windows $arch $packageHost
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($arch -eq $native) {
+              python ./scripts/smoke-privacy.py $packageHost $digest
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: privacy-windows
+          if-no-files-found: error
+          path: |
+            dist/ProxyBox-Privacy-windows-amd64.zip
+            dist/ProxyBox-Privacy-windows-arm64.zip
+
+  build-macos:
+    needs: verify-tag
+    runs-on: macos-15
+    env:
+      CGO_ENABLED: "0"
+      PROXYBOX_LIVE: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test and vet the privacy build tags
+        shell: bash
+        run: |
+          set -eu
+          go test -tags stealth ./...
+          go test -tags "webonly stealth" ./...
+          go vet -tags "webonly stealth" ./...
+      - name: Fetch pinned official mihomo cores
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            go run ./scripts/fetch-mihomo.go darwin "$arch" "dist/mihomo-darwin-$arch"
+          done
+      - name: Build and verify macOS packages
+        shell: bash
+        run: |
+          set -eu
+          STEALTH=1 sh scripts/build-macos.sh
+          native=$(go env GOARCH)
+          for arch in amd64 arm64; do
+            out="unpack/$arch"
+            mkdir -p "$out"
+            ditto -x -k "dist/ProxyBox-Privacy-darwin-$arch.zip" "$out"
+            app="$out/ProxyBox-Privacy.app"
+            codesign --verify --strict "$app"
+            test -f "$app/Contents/Resources/MIHOMO_NOTICE.txt"
+            test -f "$app/Contents/Resources/MIHOMO_LICENSE.txt"
+            test ! -e "$app/Contents/Resources/mihomo"
+            test ! -e "$app/Contents/MacOS/mihomo"
+            host="$app/Contents/MacOS/ProxyBox-Privacy"
+            digest=$(go run ./scripts/embed-mihomo.go verify darwin "$arch" "$host")
+            if [ "$arch" = "$native" ]; then
+              python3 scripts/smoke-privacy.py "$host" "$digest"
+              codesign --verify --strict "$app"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: privacy-macos
+          if-no-files-found: error
+          path: |
+            dist/ProxyBox-Privacy-darwin-amd64.zip
+            dist/ProxyBox-Privacy-darwin-arm64.zip
+
+  build-linux:
+    needs: verify-tag
+    runs-on: ubuntu-24.04
+    env:
+      CGO_ENABLED: "0"
+      PROXYBOX_LIVE: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test and vet the privacy build tags
+        shell: bash
+        run: |
+          set -eu
+          go test -tags stealth ./...
+          go test -tags "webonly stealth" ./...
+          go vet -tags "webonly stealth" ./...
+      - name: Fetch pinned official mihomo cores
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            go run ./scripts/fetch-mihomo.go linux "$arch" "dist/mihomo-linux-$arch"
+          done
+      - name: Build and verify Linux desktop and server packages
+        shell: bash
+        run: |
+          set -eu
+          native=$(go env GOARCH)
+          mkdir -p unpack
+          for arch in amd64 arm64; do
+            STEALTH=1 sh scripts/build-linux.sh "$arch"
+            go run -tags stealth ./scripts/build-server.go "$arch"
+            for family in ProxyBox-Privacy ProxyBox-Privacy-server; do
+              name="$family-linux-$arch"
+              tar -xzf "dist/$name.tar.gz" -C unpack
+              out="unpack/$name"
+              test -f "$out/MIHOMO_NOTICE.txt"
+              test -f "$out/MIHOMO_LICENSE.txt"
+              test ! -e "$out/mihomo"
+              host="$out/ProxyBox-Privacy"
+              digest=$(go run ./scripts/embed-mihomo.go verify linux "$arch" "$host")
+              if [ "$arch" = "$native" ]; then
+                python3 scripts/smoke-privacy.py "$host" "$digest"
+              fi
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: privacy-linux
+          if-no-files-found: error
+          path: |
+            dist/ProxyBox-Privacy-linux-amd64.tar.gz
+            dist/ProxyBox-Privacy-linux-arm64.tar.gz
+            dist/ProxyBox-Privacy-server-linux-amd64.tar.gz
+            dist/ProxyBox-Privacy-server-linux-arm64.tar.gz
+
+  publish:
+    needs:
+      - build-windows
+      - build-macos
+      - build-linux
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          pattern: privacy-*
+          merge-multiple: true
+      - name: Write SHA256SUMS.txt
+        working-directory: release
+        run: |
+          set -eu
+          count=$(find . -maxdepth 1 -type f -name 'ProxyBox-Privacy-*' | wc -l)
+          if [ "$count" -ne 8 ]; then
+            echo "::error::Expected 8 Privacy archives, found $count"
+            find . -maxdepth 1 -type f -printf '%f\n'
+            exit 1
+          fi
+          sha256sum ProxyBox-Privacy-* | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Publish GitHub Pre-release (never Latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          version=$(tr -d '\r\n' < PRIVACY_VERSION)
+          title="Proxy Box Privacy $version"
+          notes="docs/privacy-release-$version.md"
+          test -f "$notes"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$title" --notes-file "$notes" --prerelease --latest=false
+            gh release upload "$TAG" release/ProxyBox-Privacy-* release/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" \
+              --title "$title" \
+              --notes-file "$notes" \
+              --prerelease \
+              --latest=false \
+              --verify-tag \
+              release/ProxyBox-Privacy-* \
+              release/SHA256SUMS.txt
+          fi
