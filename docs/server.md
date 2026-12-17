@@ -4,7 +4,7 @@
 
 ## 运行服务器版
 
-[下载 v3.0.3 服务器包并校验](https://github.com/zhaoyangplus/proxy-box/blob/main/README.md#linux-服务器版)。服务器版在打标签后补充发布，请选择文件名以 `ProxyBox-server-linux-` 开头的压缩包。该标签自动生成的源码压缩包不包含服务器功能。
+[下载 v3.0.4 服务器包并校验](https://github.com/zhaoyangplus/proxy-box/blob/v3.0.4/README.md#linux-服务器版)。请选择文件名以 `ProxyBox-server-linux-` 开头的压缩包。服务器版与桌面版共用 `SHA256SUMS.txt`，本版本的标签源码已包含服务器构建脚本。
 
 服务器版不需要桌面环境、GTK 或 WebKit。请用独立的普通用户运行。管理页面可管理服务器上的订阅、内核、节点、分流、智能选线、测速和实时连接。关闭浏览器后服务继续运行。
 
@@ -99,7 +99,7 @@ go run ./scripts/build-server.go amd64
 
 ## English
 
-[Download and verify the v3.0.3 server package](https://github.com/zhaoyangplus/proxy-box/blob/main/README.en.md#linux-server). Choose an archive starting with `ProxyBox-server-linux-`. These packages were added after the tag. The automatically generated source archives for this tag omit the server changes.
+[Download and verify the v3.0.4 server package](https://github.com/zhaoyangplus/proxy-box/blob/v3.0.4/README.en.md#linux-server). Choose an archive starting with `ProxyBox-server-linux-`. Server and desktop builds share one `SHA256SUMS.txt`. The tagged source includes the server build script.
 
 Run the extracted `./ProxyBox-server` as a dedicated, unprivileged user. Keep the bundled `mihomo` beside it. No desktop libraries are needed. Builds that include the server feature also accept `--server`. Use `--web` for the local desktop browser workflow.
 

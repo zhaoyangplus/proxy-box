@@ -6,7 +6,9 @@
 
 **Choose a route for each app and website on Windows, macOS and Linux.** Keep your browser on the daily channel, send your editor through a dedicated channel, or pin a single website to a particular node. Live connections show which rule and node handled each connection.
 
-[Download v3.0.3](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.3) · [Latest release](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux server](#linux-server) · [Quick start](#quick-start) · [FAQ](#faq) · [Report an issue](https://github.com/zhaoyangplus/proxy-box/issues)
+[Download v3.0.4](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.4) · [Latest release](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux server](#linux-server) · [Quick start](#quick-start) · [FAQ](#faq) · [Report an issue](https://github.com/zhaoyangplus/proxy-box/issues)
+
+**v3.0.4** lets you chain two to four nodes and optionally encrypt subscriptions and cached nodes. [Changes since v3.0.3 and upgrade advice](docs/release-notes.md#changes-since-v303)
 
 ![Overview with two independent channels, live traffic and routing controls](docs/images/overview.png)
 
@@ -14,13 +16,13 @@
 
 ## Desktop installation
 
-Choose a **v3.0.3 archive** for your operating system and processor. All six archives include [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo). You can verify your download against [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/SHA256SUMS.txt).
+Choose a **v3.0.4 archive** for your operating system and processor. All six archives include [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo). You can verify your download against [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/SHA256SUMS.txt).
 
 | Platform | Intel / AMD | ARM |
 | --- | --- | --- |
-| Windows | [x64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-windows-amd64.zip) | [ARM64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-windows-arm64.zip) |
-| macOS | [Intel · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-darwin-amd64.zip) | [Apple Silicon · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-darwin-arm64.zip) |
-| Linux | [x86-64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-linux-amd64.tar.gz) | [ARM64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-linux-arm64.tar.gz) |
+| Windows | [x64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-windows-amd64.zip) | [ARM64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-windows-arm64.zip) |
+| macOS | [Intel · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-darwin-amd64.zip) | [Apple Silicon · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-darwin-arm64.zip) |
+| Linux | [x86-64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-linux-amd64.tar.gz) | [ARM64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-linux-arm64.tar.gz) |
 
 - **Windows** — Extract the entire archive and run the matching `ProxyBox-windows-*.exe`. The desktop window uses WebView2. Standalone EXE downloads on the release page omit the core and may need to fetch it on first use.
 - **macOS** — Extract `ProxyBox.app` and move it to Applications. The app is ad hoc signed and has no Apple notarization. If macOS blocks the first launch, verify the source and checksum before allowing the app in System Settings → Privacy & Security.
@@ -28,18 +30,18 @@ Choose a **v3.0.3 archive** for your operating system and processor. All six arc
 
 ## Linux server
 
-Use **Proxy Box Server** on a machine without a desktop. Both v3.0.3 server archives include mihomo. No compiler, GTK or WebKit is required.
+Use **Proxy Box Server** on a machine without a desktop. Both v3.0.4 server archives include mihomo. No compiler, GTK or WebKit is required.
 
-[Linux x86-64 (amd64)](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-server-linux-amd64.tar.gz) · [Linux ARM64](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-server-linux-arm64.tar.gz) · [SHA256SUMS-server.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/SHA256SUMS-server.txt)
+[Linux x86-64 (amd64)](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-server-linux-amd64.tar.gz) · [Linux ARM64](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-server-linux-arm64.tar.gz) · [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/SHA256SUMS.txt)
 
 **1. Extract and start on the server**
 
-Run `uname -m`. Choose amd64 for `x86_64` or ARM64 for `aarch64`. Put the matching archive and `SHA256SUMS-server.txt` in the same directory on the server. Run the following there as an unprivileged user. For ARM64, change the first line to `arch=arm64`.
+Run `uname -m`. Choose amd64 for `x86_64` or ARM64 for `aarch64`. Put the matching archive and `SHA256SUMS.txt` in the same directory on the server. Run the following there as an unprivileged user. For ARM64, change the first line to `arch=arm64`.
 
 ```sh
 arch=amd64
 pkg="ProxyBox-server-linux-${arch}"
-sha256sum --check --ignore-missing SHA256SUMS-server.txt &&
+sha256sum --check --ignore-missing SHA256SUMS.txt &&
   tar -xzf "$pkg.tar.gz" &&
   cd "$pkg" &&
   ./ProxyBox-server
@@ -79,7 +81,7 @@ Add and refresh your subscription in 订阅管理, then start the core in 总览
 
 ## Route apps and sites
 
-In **Routing (智能分流)**, match apps by process name or installation directory. Match websites by domain. Each rule can use the daily channel, the dedicated channel, a direct connection or a pinned node.
+In **Routing (智能分流)**, match apps by process name or installation directory. Match websites by domain. Each rule can use the daily channel, the dedicated channel, a direct connection, a pinned node or a proxy chain.
 
 | Goal | Rule |
 | --- | --- |
@@ -90,6 +92,18 @@ In **Routing (智能分流)**, match apps by process name or installation direct
 **App rules take precedence over site rules**, followed by built-in rules. In the example above, the editor still uses the dedicated channel for `example.org`. Set the editor back to 默认 (default) to let the site rule apply. More specific domains win, with exact matches taking priority for the same domain. The daily port keeps priority exceptions for LAN and Proxy Box traffic.
 
 Custom rules apply in rule mode. Test changes with a new connection. Pins identify nodes by subscription and original node name. **Disabling a subscription, renaming a pinned node or filtering it out blocks matching connections.** Choose another node or reset the rule to restore access.
+
+## Create a proxy chain
+
+1. Start the core and open **Nodes → New chain (代理节点 → 新建链路)**. Pick the entry and exit nodes. Use 添加中转 to add intermediate hops. Each chain needs two to four distinct nodes. The last hop determines your exit IP.
+2. Select 下一步, then 测试链路 to check end-to-end latency and exit details when available. Testing leaves the current channel unchanged. In automatic mode, UDP forwarding requires support from every hop.
+3. Select 保存并使用 to switch the current channel. To use the chain for just one app or site, select 保存 and choose 链式代理 for its rule under 智能分流.
+
+Automatic node selection pauses on a channel that uses a chain. Exit region restrictions still apply to the dedicated channel. If a hop disappears, traffic through the chain is blocked. Replace the missing node under 我的链路 or restore its subscription.
+
+## Encrypt subscriptions and cached nodes
+
+Open **Subscriptions → Subscription protection (订阅管理 → 订阅保护)** and set a password of at least 10 characters. Quitting the process locks your subscriptions. Enter the password on the next launch and each time you copy the original subscription URL. **Keep the password safe. You cannot recover encrypted data without it.** The running core still needs access to node credentials while unlocked.
 
 ## Inspect live traffic
 
@@ -137,7 +151,7 @@ Choose four distinct available ports in 设置 → 端口分配. Applying change
 
 **What changes when I upgrade?**
 
-v3.0.3 keeps saved launch paths and moves per-app route choices to 智能分流. The previous automatic selection preference carries over to the dedicated channel. If subscriptions appear without nodes after upgrading an older macOS or Linux installation, refresh them. Reinstall the TUN service if it still points to the previous core directory.
+Upgrades from versions before v3.0.3 keep saved launch paths and move per-app route choices to 智能分流. The previous automatic selection preference carries over to the dedicated channel. If subscriptions appear without nodes after upgrading an older macOS or Linux installation, refresh them. Reinstall the TUN service if it still points to the previous core directory.
 
 **Where is my data stored?**
 

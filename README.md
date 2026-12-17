@@ -6,7 +6,9 @@
 
 **在 Windows、macOS 和 Linux 上，为不同应用和网站选择各自的网络出口。** 浏览器走日常代理，开发工具走专属通道，某个网站还可以固定使用一个节点。打开实时连接，就能看到每条连接命中了哪条规则。
 
-[下载 v3.0.3](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.3) · [最新版本](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux 服务器版](#linux-服务器版) · [快速开始](#快速开始) · [常见问题](#常见问题) · [反馈问题](https://github.com/zhaoyangplus/proxy-box/issues)
+[下载 v3.0.4](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.4) · [最新版本](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux 服务器版](#linux-服务器版) · [快速开始](#快速开始) · [常见问题](#常见问题) · [反馈问题](https://github.com/zhaoyangplus/proxy-box/issues)
+
+**v3.0.4** 支持把 2～4 个节点串成一条代理链，也可用密码加密订阅和本地节点缓存。[查看与 v3.0.3 的区别及升级提示](docs/release-notes.md)
 
 ![总览中的双通道节点、实时流量曲线和路由模式](docs/images/overview.png)
 
@@ -14,13 +16,13 @@
 
 ## 桌面版下载安装
 
-按系统和处理器选择 **v3.0.3 压缩包**。六个压缩包都包含 [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo)，无需另装代理客户端。下载后可对照 [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/SHA256SUMS.txt) 校验。
+按系统和处理器选择 **v3.0.4 压缩包**。六个压缩包都包含 [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo)，无需另装代理客户端。下载后可对照 [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/SHA256SUMS.txt) 校验。
 
 | 系统 | Intel / AMD | ARM |
 | --- | --- | --- |
-| Windows | [x64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-windows-amd64.zip) | [ARM64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-windows-arm64.zip) |
-| macOS | [Intel · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-darwin-amd64.zip) | [Apple Silicon · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-darwin-arm64.zip) |
-| Linux | [x86-64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-linux-amd64.tar.gz) | [ARM64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-linux-arm64.tar.gz) |
+| Windows | [x64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-windows-amd64.zip) | [ARM64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-windows-arm64.zip) |
+| macOS | [Intel · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-darwin-amd64.zip) | [Apple Silicon · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-darwin-arm64.zip) |
+| Linux | [x86-64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-linux-amd64.tar.gz) | [ARM64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-linux-arm64.tar.gz) |
 
 - **Windows** 解压整个目录，运行对应架构的 `ProxyBox-windows-*.exe`。桌面窗口使用 WebView2。发布页单独列出的 EXE 不含内核，首次使用时可能需要联网下载。
 - **macOS** 解压后将 `ProxyBox.app` 移到「应用程序」。应用使用临时签名，未经 Apple 公证。若首次打开受阻，请先核实下载来源和校验值，再到「系统设置 → 隐私与安全性」允许打开。
@@ -28,18 +30,18 @@
 
 ## Linux 服务器版
 
-服务器没有图形桌面时，使用 **Proxy Box Server**。两个 v3.0.3 服务器包均已内置 mihomo，无需编译或安装 GTK、WebKit。
+服务器没有图形桌面时，使用 **Proxy Box Server**。两个 v3.0.4 服务器包均已内置 mihomo，无需编译或安装 GTK、WebKit。
 
-[Linux x86-64 (amd64)](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-server-linux-amd64.tar.gz) · [Linux ARM64](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/ProxyBox-server-linux-arm64.tar.gz) · [SHA256SUMS-server.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.3/SHA256SUMS-server.txt)
+[Linux x86-64 (amd64)](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-server-linux-amd64.tar.gz) · [Linux ARM64](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-server-linux-arm64.tar.gz) · [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/SHA256SUMS.txt)
 
 **1. 在服务器上解压并启动**
 
-运行 `uname -m` 查看架构。`x86_64` 选 amd64，`aarch64` 选 ARM64。把对应压缩包和 `SHA256SUMS-server.txt` 放到服务器的同一目录，在该目录用普通用户运行以下命令。ARM64 用户将第一行改为 `arch=arm64`。
+运行 `uname -m` 查看架构。`x86_64` 选 amd64，`aarch64` 选 ARM64。把对应压缩包和 `SHA256SUMS.txt` 放到服务器的同一目录，在该目录用普通用户运行以下命令。ARM64 用户将第一行改为 `arch=arm64`。
 
 ```sh
 arch=amd64
 pkg="ProxyBox-server-linux-${arch}"
-sha256sum --check --ignore-missing SHA256SUMS-server.txt &&
+sha256sum --check --ignore-missing SHA256SUMS.txt &&
   tar -xzf "$pkg.tar.gz" &&
   cd "$pkg" &&
   ./ProxyBox-server
@@ -79,7 +81,7 @@ ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@server
 
 ## 让应用和网站走不同节点
 
-在 **智能分流** 中按进程名或安装目录添加应用，或在「网站规则」中填写域名。每条规则都可以走日常代理、专属通道、直连或指定节点。
+在 **智能分流** 中按进程名或安装目录添加应用，或在「网站规则」中填写域名。每条规则都可以选择日常代理、专属通道、直连、指定节点或链式代理。
 
 | 目标 | 设置方法 |
 | --- | --- |
@@ -90,6 +92,18 @@ ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@server
 **应用规则优先于网站规则**，随后才是内置规则。例如，已指定专属通道的编辑器访问 `example.org` 时，仍会走专属通道。把应用恢复为「默认」，网站规则就能接管。网站之间优先匹配更具体的域名，同一域名优先精确匹配。日常端口保留局域网及程序自身的优先规则。
 
 自定义规则只在规则分流模式下生效，请用新连接验证。固定节点按订阅和节点原名匹配。**若订阅停用或节点改名、被筛除，对应连接会被阻止**，请重新指定节点或恢复默认。
+
+## 创建代理链
+
+1. 启动内核，打开 **代理节点 → 新建链路**。依次选择入口和出口，需要时点击「添加中转」。一条链路使用 2～4 个不同节点，最后一跳决定出口 IP。
+2. 点「下一步」后选择「测试链路」，查看整条链路的延迟和可获取的出口信息。测试不切换当前通道。UDP 默认自动适配，所有节点都支持时才会转发 UDP。
+3. 点「保存并使用」切换当前通道。如只想给某个应用或网站使用，点「保存」，再到「智能分流」中为对应规则选择「链式代理」。
+
+通道使用链路时会暂停自动优选。专属通道仍有出口地区限制。若某一跳的节点缺失，经过这条链路的连接会被阻止。可在「我的链路」中替换缺失节点，或恢复对应订阅。
+
+## 加密订阅和节点缓存
+
+在 **订阅管理 → 订阅保护** 设置至少 10 个字符的密码。完全退出程序后自动锁定，下次启动需先解锁，复制原始订阅链接时也要验证密码。**忘记密码无法恢复加密内容**，请妥善保管。解锁运行时，内核仍需使用节点凭据。
 
 ## 查看流量和规则
 
@@ -137,7 +151,7 @@ ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@server
 
 **升级后找不到应用路径或节点怎么办？**
 
-v3.0.3 保留已有启动路径，应用出口统一在「智能分流」中配置。旧版自动优选偏好沿用到专属通道。若 macOS 或 Linux 旧版升级后订阅仍在但节点缺失，先更新订阅。TUN 服务若仍指向旧内核目录，请重新安装服务。
+从 v3.0.3 之前的版本升级时，原有启动路径会保留，应用出口统一在「智能分流」中配置。旧版自动优选偏好沿用到专属通道。若 macOS 或 Linux 旧版升级后订阅仍在但节点缺失，先更新订阅。TUN 服务若仍指向旧内核目录，请重新安装服务。
 
 **数据存放在哪里？**
 
