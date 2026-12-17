@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import urlencode
@@ -132,7 +133,11 @@ def main():
         candidate = directory / core_name
         require(not candidate.exists() and not candidate.is_symlink(), f"found a packaged sidecar: {candidate}")
 
-    with tempfile.TemporaryDirectory(prefix="proxybox-privacy-smoke-") as temp:
+    # macOS limits sun_path to 104 bytes. The runner's per-user TMPDIR is
+    # already long, and the privacy socket lives below the state directory,
+    # so keep the disposable profile under the short /tmp path on macOS.
+    temp_parent = "/tmp" if sys.platform == "darwin" else None
+    with tempfile.TemporaryDirectory(prefix="proxybox-privacy-smoke-", dir=temp_parent) as temp:
         state = Path(temp)
         (state / "home").mkdir()
         (state / "tmp").mkdir()

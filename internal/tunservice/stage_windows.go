@@ -8,10 +8,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+// After a core is killed, Windows can briefly keep the staged image busy
+// (for example while a filter driver or scanner releases its handle). Give
+// the final path removal a short bounded retry before releasing the pinned
+// parents, so a transient sharing violation does not leak the stage.
+const stageRemoveTimeout = 2 * time.Second
 
 const candidateOpenFlags = os.O_RDONLY
 
@@ -72,7 +79,14 @@ func createCoreStage() (string, *os.File, func(), error) {
 	}
 	keep = true
 	return path, file, func() {
-		_ = os.Remove(path) // Do not remove the directory by name or recurse.
+		// Do not remove the directory by name or recurse.
+		for deadline := time.Now().Add(stageRemoveTimeout); ; {
+			err := os.Remove(path)
+			if err == nil || errors.Is(err, os.ErrNotExist) || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 		removeLockedStageDir(dir)
 		releaseParents()
 	}, nil
