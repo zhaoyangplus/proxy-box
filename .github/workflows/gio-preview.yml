@@ -58,9 +58,10 @@ jobs:
           if-no-files-found: error
 
   macos:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env:
       CGO_ENABLED: "1"
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -83,9 +84,12 @@ jobs:
             test -s "$app/Contents/Resources/ProxyBox.icns"
             cpu="$arch"
             if [ "$arch" = amd64 ]; then cpu=x86_64; fi
-            lipo -verify_arch "$cpu" "$app/Contents/MacOS/ProxyBox"
-            lipo -verify_arch "$cpu" "$app/Contents/Resources/mihomo"
+            lipo "$app/Contents/MacOS/ProxyBox" -verify_arch "$cpu"
+            lipo "$app/Contents/Resources/mihomo" -verify_arch "$cpu"
             codesign --verify --deep "$app"
+            if [ "$cpu" = "$(uname -m)" ]; then
+              "$app/Contents/MacOS/ProxyBox" --version | grep -F 'v3.0.5-gio.1'
+            fi
           done
       - uses: actions/upload-artifact@v4
         with:
