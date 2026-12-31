@@ -27,7 +27,7 @@
     { key: "aiRouting", label: "专属通道", auto: "autoOptimizeNode", icon: "sparkle" }
   ];
   var POLICY_FIELDS = [
-    { key: "delayMinutes", label: "自动延迟检测周期", unit: "分钟", min: 1, max: 60, initial: 3 },
+    { key: "delayMinutes", label: "整组延迟检测周期", unit: "分钟", min: 1, max: 60, initial: 3 },
     { key: "optimizeMinutes", label: "智能优选周期", unit: "分钟", min: 1, max: 60, initial: 5 },
     { key: "retrySeconds", label: "故障重试间隔", unit: "秒", min: 5, max: 60, initial: 10 },
     { key: "cooldownMinutes", label: "节点切换冷却", unit: "分钟", min: 0, max: 30, initial: 3 },

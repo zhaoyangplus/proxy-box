@@ -6,7 +6,11 @@
   var rootEl = null;
   var channel = "ai";
   var runs = L.emptyRuns();
-  var stoppedError = "";
+  var local = null;
+  var localError = "";
+  var localRequest = null;
+  var probe = null;
+  var stale = false;
   var openMap = Object.create(null);
   var onlyIssues = false;
   var sawRunning = null;
@@ -38,36 +42,70 @@
     if (!rootEl || PB.current() !== "diag") return;
     var current = view();
     PB.setChannel(channel);
-    if (!coreRunning()) {
-      rootEl.innerHTML = L.blockedHTML(current.running ? "" : stoppedError);
-      return;
+    var localView = localError ? '<div class="notice warn">本机状态读取失败，请检查内核配置。</div>' :
+      L.localHTML(local, typeof PB.openRoutePreview === "function");
+    var results = "";
+    if (coreRunning()) {
+      if (stale) results = '<div class="notice">通道或路由已更改，请重新诊断。</div>';
+      else if (!current.report) results = L.blockedHTML(current.error);
+      else results = L.pageHTML(current.report, { onlyIssues: onlyIssues, open: openMap, inflight: current.running, hasLocal: !!local });
     }
-    if (!current.report) {
-      rootEl.innerHTML = L.blockedHTML(!current.running && current.error ? current.error : "");
-      return;
-    }
-    rootEl.innerHTML = L.pageHTML(current.report, { onlyIssues: onlyIssues, open: openMap, inflight: current.running });
+    rootEl.innerHTML = '<div class="diag diag-loop">' + localView + results + '</div>';
+  }
+
+  function clearProbes() {
+    if (probe) probe.abort();
+    probe = null;
+    runs = L.clearRuns(runs);
+    openMap = Object.create(null);
+  }
+
+  function refreshLocal() {
+    if (localRequest) localRequest.abort();
+    var request = new AbortController();
+    localRequest = request;
+    var asked = channel;
+    PB.api("GET", "/api/diagnostics?local=1&channel=" + asked, undefined, request.signal).then(function (data) {
+      if (request.signal.aborted || asked !== channel || data.channel !== asked) return;
+      if (local && L.localKey(local) !== L.localKey(data)) {
+        clearProbes();
+        stale = true;
+      }
+      if (local && JSON.stringify(local) === JSON.stringify(data)) return;
+      local = data;
+      localError = "";
+      render();
+    }).catch(function () {
+      if (request.signal.aborted) return;
+      local = null;
+      localError = "读取失败";
+      render();
+    });
   }
 
   function run(fromUser) {
+    clearProbes();
+    stale = false;
+    local = null;
+    localError = "";
+    refreshLocal();
     if (!coreRunning()) {
-      stoppedError = "内核未运行，请先在总览启动内核";
       render();
       return;
     }
+    probe = new AbortController();
     var started = L.beginRun(runs, channel);
     runs = started.book;
     var asked = started.channel;
     var token = started.run;
     render();
-    PB.api("POST", "/api/diagnostics", { channel: asked }).then(function (data) {
+    PB.api("POST", "/api/diagnostics", { channel: asked }, probe.signal).then(function (data) {
       var report = L.mapReport(data);
       report.channel = asked;
       var done = L.finishRun(runs, asked, token, { ok: true, report: report });
       if (!done.applied) return;
       runs = done.book;
       if (coreRunning()) {
-        stoppedError = "";
         report.rows.forEach(function (row) {
           if (row.status !== "ok") openMap[asked + ":" + row.id] = true;
         });
@@ -83,42 +121,20 @@
       render();
     }).catch(function (err) {
       var message = (err && err.message) || "诊断失败";
-      var hadReport = !!(runs[asked] && runs[asked].report);
       var done = L.finishRun(runs, asked, token, { ok: false, error: coreRunning() ? message : "" });
       if (!done.applied) return;
       runs = done.book;
-      if (!coreRunning()) stoppedError = message;
-      else if (hadReport && fromUser && asked === channel) PB.toast(message, { tone: "err" });
       render();
     });
   }
 
   function onCore() {
     var running = coreRunning();
-    var first = sawRunning == null;
-    var changed = first || sawRunning !== running;
+    var changed = sawRunning !== running;
     sawRunning = running;
-    if (!changed) return;
-    if (!running || !first) {
-      if (running) stoppedError = "";
-      runs = L.clearRuns(runs);
-    }
-    if (PB.current() !== "diag") {
-      paintBadge();
-      return;
-    }
-    var state = view();
-    if (state.running) {
-      render();
-      return;
-    }
-    if (!running) {
-      if (!stoppedError) run(false);
-      else render();
-      return;
-    }
-    if (state.status === "idle") run(false);
-    else render();
+    if (!rootEl || PB.current() !== "diag") return;
+    if (changed) run(false);
+    else refreshLocal();
   }
 
   function onClick(event) {
@@ -126,6 +142,10 @@
     if (!node || !node.closest) return;
     if (node.closest("[data-act='overview']")) {
       PB.go("overview");
+      return;
+    }
+    if (node.closest("[data-act='preview']") && typeof PB.openRoutePreview === "function") {
+      PB.openRoutePreview({ channel: channel });
       return;
     }
     if (node.closest("[data-act='only']")) {
@@ -150,8 +170,7 @@
       if ((value !== "ai" && value !== "daily") || value === channel) return;
       channel = value;
       PB.setChannel(channel);
-      render();
-      if (coreRunning() && view().status === "idle") run(false);
+      run(false);
     });
     var bar = document.getElementById("tbActions");
     if (!bar) return;
@@ -166,22 +185,35 @@
     PB.setChannel(channel);
     bindTop();
     root.onclick = onClick;
-    if (sawRunning == null) {
-      render();
-      return;
-    }
-    var state = view();
-    if (!coreRunning()) {
-      if (!stoppedError && !state.running) run(false);
-      else render();
-      return;
-    }
-    if (state.status === "idle") run(false);
-    else render();
+    sawRunning = coreRunning();
+    run(false);
   }
 
   PB.registerTab("diag", {
     enter: enter,
+    onVisibility: function (visible) {
+      if (!rootEl || PB.current() !== "diag") return;
+      if (!visible) {
+        if (localRequest) localRequest.abort();
+        if (view().running) {
+          clearProbes();
+          stale = true;
+        }
+      } else {
+        refreshLocal();
+        render();
+      }
+    },
+    leave: function () {
+      if (localRequest) localRequest.abort();
+      clearProbes();
+      local = null;
+      rootEl = null;
+      paintBadge();
+    },
+    onSSE: function (event) {
+      if (rootEl && PB.current() === "diag" && event.type === "sync") refreshLocal();
+    },
     onCore: onCore
   });
 })();

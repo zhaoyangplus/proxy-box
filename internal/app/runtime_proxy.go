@@ -6,10 +6,34 @@ import (
 	"os"
 	"strings"
 
+	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
 	"proxy-box/internal/detector"
 	"proxy-box/internal/sysproxy"
 )
+
+// systemProxyView observes the desktop independently of the saved preference.
+// A failed read leaves the switch usable without reporting a takeover.
+func (a *appRuntime) systemProxyView(st core.Status, settings configstore.CoreSettings) (bool, sysproxy.Status) {
+	if a == nil || a.serverMode || !st.Running {
+		return false, ""
+	}
+	active := a.proxyActive.Load()
+	if !settings.SystemProxy && !active {
+		return false, ""
+	}
+	port := st.Ports.Mixed
+	if port <= 0 {
+		port = settings.MixedPort
+	}
+	if a.proxyStatus != nil && port > 0 {
+		switch observed := a.proxyStatus(port); observed {
+		case sysproxy.Active, sysproxy.Disabled, sysproxy.Other:
+			return observed == sysproxy.Active, observed
+		}
+	}
+	return active, sysproxy.Unknown
+}
 
 func (a *appRuntime) enableSystemProxy(ctx context.Context, port int) error {
 	a.shutdownMu.Lock()

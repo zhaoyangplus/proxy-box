@@ -48,6 +48,14 @@
 .ch-bottom { border-top: 1px solid var(--sep); padding-top: 14px; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .ch-node { flex: 1 1 120px; font-weight: 600; gap: 5px; }
 .ch-metrics { flex-wrap: wrap; }
+.ch-checked { font-size: 11px; color: var(--label-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.proxy-drift, .switch-miss { color: var(--orange-text); }
+.proxy-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.switch-history { padding: 0; margin: 0; list-style: none; max-height: 52vh; overflow: auto; }
+.switch-history li { overflow-wrap: anywhere; padding-block: 12px; }
+.switch-history li + li { border-top: 1px solid var(--sep); }
+.switch-history strong { display: block; color: var(--label); font-size: 14px; margin: 3px 0; }
+.switch-miss { margin-left: 8px; font-size: 12px; }
 .ch-link { font-size: 13px; color: var(--tint-text); font-weight: 500; }
 .mode-card { min-width: 0; }
 .mode-card .seg { background: var(--input); }

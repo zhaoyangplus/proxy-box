@@ -2,12 +2,73 @@ package sysproxy
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 )
 
 const networksetupBin = "/usr/sbin/networksetup"
+
+func readDarwin(run cmdRun) (cmdBackup, error) {
+	services, err := readDarwinServices(run)
+	return cmdBackup{Platform: platformDarwin, Services: services}, err
+}
+
+func darwinStatus(services []serviceSnapshot, expected string) Status {
+	if len(services) == 0 {
+		return Unknown
+	}
+	enabled := 0
+	for _, svc := range services {
+		for _, ep := range []proxyEndpoint{svc.HTTP, svc.HTTPS, svc.SOCKS} {
+			if !ep.Enabled {
+				continue
+			}
+			if ep.Server == "" || ep.Port == "" {
+				return Unknown
+			}
+			if ep.Server+":"+ep.Port != expected {
+				return Other
+			}
+			enabled++
+		}
+	}
+	if enabled == 0 {
+		return Disabled
+	}
+	if enabled == 3*len(services) {
+		return Active
+	}
+	return Other
+}
+
+func (b cmdBackup) darwinRestoreTargets(current []serviceSnapshot) []serviceSnapshot {
+	target := slices.Clone(current)
+	for i, svc := range current {
+		idx := slices.IndexFunc(b.Services, func(old serviceSnapshot) bool { return old.Name == svc.Name })
+		if idx < 0 {
+			continue
+		}
+		old := b.Services[idx]
+		owns := func(ep proxyEndpoint) bool {
+			return ep.Enabled && ep.Server+":"+ep.Port == b.Applied
+		}
+		if owns(svc.HTTP) {
+			target[i].HTTP = old.HTTP
+		}
+		if owns(svc.HTTPS) {
+			target[i].HTTPS = old.HTTPS
+		}
+		if owns(svc.SOCKS) {
+			target[i].SOCKS = old.SOCKS
+		}
+		if owns(svc.HTTP) && owns(svc.HTTPS) && owns(svc.SOCKS) {
+			target[i].Bypass = old.Bypass
+		}
+	}
+	return target
+}
 
 func setDarwin(run cmdRun, backupPath, host string, port int, bypass string) error {
 	if err := readyPath(run, backupPath); err != nil {
@@ -17,24 +78,27 @@ func setDarwin(run cmdRun, backupPath, host string, port int, bypass string) err
 	if err != nil {
 		return err
 	}
-	b, err := beginCmdBackup(backupPath, platformDarwin, applied, func() (cmdBackup, error) {
-		services, err := readDarwinServices(run)
-		if err != nil {
-			return cmdBackup{}, err
-		}
-		return cmdBackup{Services: services}, nil
-	})
+	before, err := readDarwin(run)
 	if err != nil {
 		return err
 	}
-	if len(b.Services) == 0 {
-		return errors.New("没有可设置的网络服务")
+	undo, err := beginCmdBackup(backupPath, applied, before)
+	if err != nil {
+		return err
 	}
 	domains := splitBypass(bypass)
 	portText := strconv.Itoa(port)
-	for _, svc := range b.Services {
+	for _, svc := range before.Services {
 		if err := enableDarwinService(run, svc.Name, host, portText, domains); err != nil {
-			return err
+			current, readErr := readDarwinServices(run)
+			if readErr != nil {
+				return errors.Join(err, readErr)
+			}
+			before.Applied = applied
+			if rollbackErr := restoreDarwinServices(run, before.darwinRestoreTargets(current), current); rollbackErr != nil {
+				return errors.Join(err, rollbackErr)
+			}
+			return errors.Join(err, undo())
 		}
 	}
 	return nil
@@ -51,7 +115,14 @@ func restoreDarwin(run cmdRun, backupPath string) error {
 	if b.Platform != platformDarwin {
 		return errors.New("系统代理备份与当前平台不一致")
 	}
-	if err := restoreDarwinServices(run, b.Services); err != nil {
+	current, err := readDarwinServices(run)
+	if err != nil {
+		return err
+	}
+	if darwinStatus(current, b.Applied) == Unknown {
+		return errors.New("无法确定当前系统代理，已保留原备份")
+	}
+	if err := restoreDarwinServices(run, b.darwinRestoreTargets(current), current); err != nil {
 		return err
 	}
 	return removeBackup(backupPath)
@@ -123,22 +194,32 @@ func enableDarwinService(run cmdRun, name, host, port string, domains []string) 
 	return setDarwinBypass(run, name, domains)
 }
 
-func restoreDarwinServices(run cmdRun, services []serviceSnapshot) error {
+func restoreDarwinServices(run cmdRun, services, current []serviceSnapshot) error {
 	if len(services) == 0 {
 		return errors.New("没有可设置的网络服务")
 	}
-	for _, svc := range services {
-		if err := restoreDarwinEndpoint(run, "-setwebproxy", "-setwebproxystate", svc.Name, svc.HTTP); err != nil {
-			return err
+	for i, svc := range services {
+		// Restore bypasses before releasing the first listener. A later retry
+		// can still recognize any endpoints that have not been restored.
+		if !slices.Equal(svc.Bypass, current[i].Bypass) {
+			if err := setDarwinBypass(run, svc.Name, svc.Bypass); err != nil {
+				return err
+			}
 		}
-		if err := restoreDarwinEndpoint(run, "-setsecurewebproxy", "-setsecurewebproxystate", svc.Name, svc.HTTPS); err != nil {
-			return err
-		}
-		if err := restoreDarwinEndpoint(run, "-setsocksfirewallproxy", "-setsocksfirewallproxystate", svc.Name, svc.SOCKS); err != nil {
-			return err
-		}
-		if err := setDarwinBypass(run, svc.Name, svc.Bypass); err != nil {
-			return err
+		for _, ep := range []struct {
+			set, state  string
+			target, now proxyEndpoint
+		}{
+			{"-setwebproxy", "-setwebproxystate", svc.HTTP, current[i].HTTP},
+			{"-setsecurewebproxy", "-setsecurewebproxystate", svc.HTTPS, current[i].HTTPS},
+			{"-setsocksfirewallproxy", "-setsocksfirewallproxystate", svc.SOCKS, current[i].SOCKS},
+		} {
+			if ep.target == ep.now {
+				continue
+			}
+			if err := restoreDarwinEndpoint(run, ep.set, ep.state, svc.Name, ep.target); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -218,7 +299,14 @@ func parseProxyOutput(out string) (proxyEndpoint, error) {
 		switch key {
 		case "enabled":
 			sawEnabled = true
-			ep.Enabled = strings.EqualFold(val, "yes") || strings.EqualFold(val, "true") || val == "1"
+			switch strings.ToLower(val) {
+			case "yes", "true", "1":
+				ep.Enabled = true
+			case "no", "false", "0":
+				ep.Enabled = false
+			default:
+				return proxyEndpoint{}, errors.New("无法解析网络代理状态")
+			}
 		case "server":
 			ep.Server = val
 		case "port":

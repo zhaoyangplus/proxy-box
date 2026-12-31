@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/maphash"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -78,7 +80,12 @@ type Connection struct {
 	ChainPath   []string `json:"chainPath,omitempty"`
 	Rule        string   `json:"rule"`
 	RulePayload string   `json:"rulePayload"`
+	RuleID      string   `json:"ruleId,omitempty"`
 }
+
+// Distinguish redacted path rules for in-memory statistics only. The seed
+// changes on restart so IDs cannot be correlated across sessions.
+var ruleIDSeed = maphash.MakeSeed()
 
 type Snapshot struct {
 	UploadTotal   int64        `json:"uploadTotal"`
@@ -86,14 +93,49 @@ type Snapshot struct {
 	Connections   []Connection `json:"connections"`
 }
 
-func (c *Client) Connections(ctx context.Context) (Snapshot, error) {
+func (c *Client) readConnections(ctx context.Context, dest any) error {
 	body, status, err := c.doRequest(ctx, http.MethodGet, "/connections", nil)
 	if err != nil {
-		return Snapshot{}, err
+		return err
 	}
 	if status != 200 {
-		return Snapshot{}, fmt.Errorf("读取连接失败 (HTTP %d)", status)
+		return fmt.Errorf("读取连接失败 (HTTP %d)", status)
 	}
+	if err := json.Unmarshal(body, dest); err != nil {
+		return fmt.Errorf("无法解析内核连接数据")
+	}
+	return nil
+}
+
+type ConnectionSummary struct {
+	UploadTotal   int64 `json:"uploadTotal"`
+	DownloadTotal int64 `json:"downloadTotal"`
+	Count         int   `json:"count"`
+}
+
+// encoding/json validates each complete value and advances the slice length.
+// Zero-sized elements let us count rows without decoding or retaining fields.
+type countOnly struct{}
+
+func (*countOnly) UnmarshalJSON(data []byte) error {
+	if data[0] != '{' && data[0] != 'n' {
+		return fmt.Errorf("无效的连接记录")
+	}
+	return nil
+}
+
+func (c *Client) ConnectionSummary(ctx context.Context) (ConnectionSummary, error) {
+	var raw struct {
+		UploadTotal, DownloadTotal int64
+		Connections                []countOnly
+	}
+	if err := c.readConnections(ctx, &raw); err != nil {
+		return ConnectionSummary{}, err
+	}
+	return ConnectionSummary{UploadTotal: raw.UploadTotal, DownloadTotal: raw.DownloadTotal, Count: len(raw.Connections)}, nil
+}
+
+func (c *Client) Connections(ctx context.Context) (Snapshot, error) {
 	var raw struct {
 		UploadTotal, DownloadTotal int64
 		Connections                []struct {
@@ -104,8 +146,8 @@ func (c *Client) Connections(ctx context.Context) (Snapshot, error) {
 			}
 		}
 	}
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return Snapshot{}, fmt.Errorf("无法解析内核连接数据")
+	if err := c.readConnections(ctx, &raw); err != nil {
+		return Snapshot{}, err
 	}
 	snap := Snapshot{UploadTotal: raw.UploadTotal, DownloadTotal: raw.DownloadTotal, Connections: make([]Connection, 0, len(raw.Connections))}
 	for _, row := range raw.Connections {
@@ -128,7 +170,12 @@ func (c *Client) Connections(ctx context.Context) (Snapshot, error) {
 		if conn.Inbound == "" {
 			conn.Inbound = m.Type
 		}
-		if strings.HasPrefix(strings.ToUpper(conn.Rule), "PROCESSPATH") || strings.HasPrefix(strings.ToUpper(conn.Rule), "PROCESS-PATH") {
+		conn.RuleID = ""
+		rule := strings.ToUpper(strings.TrimSpace(conn.Rule))
+		if strings.HasPrefix(rule, "PROCESSPATH") || strings.HasPrefix(rule, "PROCESS-PATH") {
+			if conn.RulePayload != "" {
+				conn.RuleID = strconv.FormatUint(maphash.String(ruleIDSeed, conn.RulePayload), 16)
+			}
 			conn.RulePayload = ""
 		}
 		snap.Connections = append(snap.Connections, conn)

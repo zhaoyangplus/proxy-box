@@ -1,7 +1,9 @@
 package diagnostics
 
 import (
+	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -73,6 +75,10 @@ func ParseTrace(body []byte) (ip, loc string) {
 }
 
 func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticReport {
+	return RunDiagnosticsContext(context.Background(), clientName, proxyHost, proxyPort)
+}
+
+func RunDiagnosticsContext(ctx context.Context, clientName, proxyHost string, proxyPort int) DiagnosticReport {
 	if clientName == "" {
 		clientName = "本地代理"
 	}
@@ -88,17 +94,18 @@ func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticRepor
 
 	// 1. Local TCP Handshake check
 	startTCP := time.Now()
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", proxyHost, proxyPort), 1200*time.Millisecond)
+	dialer := net.Dialer{Timeout: 1200 * time.Millisecond}
+	conn, err := dialer.DialContext(ctx, "tcp", fmt.Sprintf("%s:%d", proxyHost, proxyPort))
 	if err != nil {
 		report.Items[0] = CheckItem{
 			ID:     "local_port",
 			Name:   portLabel,
 			Target: fmt.Sprintf("%s:%d", proxyHost, proxyPort),
 			Status: "error",
-			Detail: fmt.Sprintf("无法连接本地端口，请确认 %s 已启动并开启本地监听", clientName),
+			Detail: "无法连接本机入口。请在总览确认内核正在运行，再到设置检查端口是否被占用。",
 		}
 		for idx, item := range []struct{ id, name, target string }{
-			{"exit_region", "代理出口 IP 与地区合规", "cloudflare.com/cdn-cgi/trace"},
+			{"exit_region", "出口 IP 与地区", "cloudflare.com/cdn-cgi/trace"},
 			{"cursor_api", "Cursor 核心服务", "api2.cursor.sh"},
 			{"claude_api", "Claude / Anthropic 服务", "api.anthropic.com"},
 			{"openai_api", "OpenAI / Codex 服务", "api.openai.com"},
@@ -109,7 +116,7 @@ func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticRepor
 				Name:   item.name,
 				Target: item.target,
 				Status: "error",
-				Detail: "前置本地代理端口不可达",
+				Detail: "本机入口不可达，未向此服务发起请求。请先处理本机端口异常。",
 			}
 		}
 		return report
@@ -121,7 +128,7 @@ func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticRepor
 		Target:    fmt.Sprintf("%s:%d", proxyHost, proxyPort),
 		Status:    "ok",
 		LatencyMs: time.Since(startTCP).Milliseconds(),
-		Detail:    "本地 HTTP/混合端口握手正常",
+		Detail:    "本机端口已接受 TCP 连接。",
 	}
 
 	parsedProxy, _ := url.Parse(proxyURLStr)
@@ -134,12 +141,8 @@ func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticRepor
 			},
 			DisableKeepAlives: true,
 		},
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 2 {
-				return http.ErrUseLastResponse
-			}
-			return nil
-		},
+		// Only contact the fixed targets below. A redirect is already a response.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 
 	var wg sync.WaitGroup
@@ -157,7 +160,7 @@ func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticRepor
 		var lastErr error
 		for _, tu := range traceURLs {
 			t0 := time.Now()
-			req, _ := http.NewRequest("GET", tu, nil)
+			req, _ := http.NewRequestWithContext(ctx, "GET", tu, nil)
 			req.Header.Set("User-Agent", "ProxyBox-Diagnostics/1.3")
 			resp, err := client.Do(req)
 			lat = time.Since(t0).Milliseconds()
@@ -175,15 +178,21 @@ func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticRepor
 		if lastErr != nil {
 			report.Items[1] = CheckItem{
 				ID:     "exit_region",
-				Name:   "代理出口 IP 与地区合规",
+				Name:   "出口 IP 与地区",
 				Target: "cloudflare.com/cdn-cgi/trace",
 				Status: "error",
-				Detail: "代理隧道请求超时: " + shortErr(lastErr),
+				Detail: failureAdvice(lastErr),
 			}
 			return
 		}
 
 		ip, loc := ParseTrace(body)
+		if net.ParseIP(ip) == nil {
+			ip = ""
+		}
+		if len(loc) != 2 || loc[0] < 'A' || loc[0] > 'Z' || loc[1] < 'A' || loc[1] > 'Z' {
+			loc = ""
+		}
 		report.ExitIP = ip
 		report.ExitRegion = loc
 
@@ -192,11 +201,11 @@ func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticRepor
 			report.RegionAllowed = false
 			report.Items[1] = CheckItem{
 				ID:        "exit_region",
-				Name:      "代理出口 IP 与地区合规",
+				Name:      "出口 IP 与地区",
 				Target:    fmt.Sprintf("%s (%s)", ip, loc),
 				Status:    "warn",
 				LatencyMs: lat,
-				Detail:    fmt.Sprintf("当前出口为 %s，会被 Claude/Antigravity 拒绝，请配置分流规则或切换美/日/新节点", badDesc),
+				Detail:    fmt.Sprintf("探测请求的出口为 %s。请检查目标服务支持的地区，再用模拟分流核对该域名的规则。", badDesc),
 			}
 		} else if loc != "" {
 			rName := friendlyRegions[loc]
@@ -207,20 +216,20 @@ func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticRepor
 			report.RegionAllowed = true
 			report.Items[1] = CheckItem{
 				ID:        "exit_region",
-				Name:      "代理出口 IP 与地区合规",
+				Name:      "出口 IP 与地区",
 				Target:    fmt.Sprintf("%s (%s)", ip, rName),
 				Status:    "ok",
 				LatencyMs: lat,
-				Detail:    fmt.Sprintf("出口地区 %s (%s) 合规可用", rName, loc),
+				Detail:    fmt.Sprintf("Cloudflare 探测请求的出口地区为 %s (%s)。其他服务可能命中不同规则。", rName, loc),
 			}
 		} else {
 			report.Items[1] = CheckItem{
 				ID:        "exit_region",
-				Name:      "代理出口 IP 与地区合规",
+				Name:      "出口 IP 与地区",
 				Target:    "cloudflare.com/cdn-cgi/trace",
 				Status:    "warn",
 				LatencyMs: lat,
-				Detail:    "已连通但未能解析出口地区标识",
+				Detail:    "未能解析出口地区。请检查 Cloudflare 的分流规则，稍后重试。",
 			}
 		}
 	}()
@@ -228,32 +237,32 @@ func RunDiagnostics(clientName, proxyHost string, proxyPort int) DiagnosticRepor
 	// 3. Cursor API
 	go func() {
 		defer wg.Done()
-		report.Items[2] = probeEndpoint(client, "cursor_api", "Cursor 核心服务", "https://api2.cursor.sh")
+		report.Items[2] = probeEndpoint(ctx, client, "cursor_api", "Cursor 核心服务", "https://api2.cursor.sh")
 	}()
 
 	// 4. Anthropic / Claude API
 	go func() {
 		defer wg.Done()
-		report.Items[3] = probeEndpoint(client, "claude_api", "Claude / Anthropic 服务", "https://api.anthropic.com")
+		report.Items[3] = probeEndpoint(ctx, client, "claude_api", "Claude / Anthropic 服务", "https://api.anthropic.com")
 	}()
 
 	// 5. OpenAI / Codex API
 	go func() {
 		defer wg.Done()
-		report.Items[4] = probeEndpoint(client, "openai_api", "OpenAI / Codex 服务", "https://api.openai.com")
+		report.Items[4] = probeEndpoint(ctx, client, "openai_api", "OpenAI / Codex 服务", "https://api.openai.com")
 	}()
 
 	// 6. Google Antigravity
 	go func() {
 		defer wg.Done()
-		report.Items[5] = probeEndpoint(client, "antigravity_api", "Google Antigravity 服务", "https://antigravity.google")
+		report.Items[5] = probeEndpoint(ctx, client, "antigravity_api", "Google Antigravity 服务", "https://antigravity.google")
 	}()
 
 	wg.Wait()
 	return report
 }
 
-func probeEndpoint(client *http.Client, id, name, rawURL string) CheckItem {
+func probeEndpoint(ctx context.Context, client *http.Client, id, name, rawURL string) CheckItem {
 	u, _ := url.Parse(rawURL)
 	var resp *http.Response
 	var err error
@@ -261,7 +270,7 @@ func probeEndpoint(client *http.Client, id, name, rawURL string) CheckItem {
 
 	for attempt := 0; attempt < 2; attempt++ {
 		t0 := time.Now()
-		req, _ := http.NewRequest("GET", rawURL, nil)
+		req, _ := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
 		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ProxyBox/1.3")
 		resp, err = client.Do(req)
 		lat = time.Since(t0).Milliseconds()
@@ -280,38 +289,48 @@ func probeEndpoint(client *http.Client, id, name, rawURL string) CheckItem {
 			Target:    u.Host,
 			Status:    "error",
 			LatencyMs: lat,
-			Detail:    "连接失败: " + shortErr(err),
+			Detail:    failureAdvice(err),
 		}
 	}
 	defer resp.Body.Close()
 	snippetBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 	snippet := strings.ToLower(string(snippetBytes))
 
-	if resp.StatusCode == 403 && (strings.Contains(snippet, "region") || strings.Contains(snippet, "country") || (strings.Contains(snippet, "forbidden") && id == "claude_api")) {
-		return CheckItem{
-			ID:        id,
-			Name:      name,
-			Target:    u.Host,
-			Status:    "warn",
-			LatencyMs: lat,
-			Detail:    fmt.Sprintf("网络已通 (HTTP %d)，但当前节点疑似受地区限制", resp.StatusCode),
-		}
+	status, detail := "ok", "服务已响应。此检查不验证账号权限或可用额度。"
+	switch {
+	case resp.StatusCode == 403 && (strings.Contains(snippet, "region") || strings.Contains(snippet, "country")):
+		status, detail = "warn", "服务提示地区限制。请核对该域名命中的分流规则及服务支持地区。"
+	case resp.StatusCode == 403:
+		status, detail = "warn", "服务拒绝请求。请检查访问权限及该域名的分流规则。"
+	case resp.StatusCode == 429:
+		status, detail = "warn", "请求受到限流。请稍后重试，并检查服务额度。"
+	case resp.StatusCode >= 500:
+		status, detail = "warn", "服务或上游网关返回错误。请稍后重试，并对比另一通道的结果。"
 	}
 
 	return CheckItem{
 		ID:        id,
 		Name:      name,
 		Target:    u.Host,
-		Status:    "ok",
+		Status:    status,
 		LatencyMs: lat,
-		Detail:    fmt.Sprintf("TLS 代理隧道畅通 (HTTP %d)", resp.StatusCode),
+		Detail:    fmt.Sprintf("HTTP %d · %s", resp.StatusCode, detail),
 	}
 }
 
-func shortErr(err error) string {
-	s := err.Error()
-	if len(s) > 72 {
-		return s[:72] + "..."
+// Do not echo transport errors: they can include request URLs and local paths.
+func failureAdvice(err error) string {
+	var dns *net.DNSError
+	var network net.Error
+	s := strings.ToLower(err.Error())
+	switch {
+	case errors.As(err, &dns) || strings.Contains(s, "no such host"):
+		return "域名解析失败。请检查系统 DNS 或 TUN 的 DNS 配置，再对比另一通道。"
+	case strings.Contains(s, "tls") || strings.Contains(s, "certificate"):
+		return "安全连接未建立。请检查系统时间及证书信任设置，确认网络是否需要登录。"
+	case errors.As(err, &network) && network.Timeout():
+		return "连接超时。请先查看节点最近的健康检查，再用另一通道对比。"
+	default:
+		return "连接失败。请检查节点或链路是否可用，再用模拟分流核对目标域名。"
 	}
-	return s
 }

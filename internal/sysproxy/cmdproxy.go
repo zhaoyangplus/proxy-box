@@ -1,12 +1,14 @@
 package sysproxy
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"proxy-box/internal/platform"
 )
@@ -22,8 +24,36 @@ const (
 // cmdRun executes one program. The returned error means the program failed.
 type cmdRun func(name string, args ...string) (string, error)
 
-// cmdBackup is the macOS and Linux record. The first Set keeps Services or Values.
-// Later Sets only replace Applied.
+// Cached only for display. Set/Restore invalidate this under the platform lock
+// and always decide ownership from a fresh, uncached snapshot.
+type cmdStatusCache struct {
+	at     time.Time
+	port   int
+	status Status
+}
+
+func (c *cmdStatusCache) check(port int, read func(cmdRun) (cmdBackup, error)) Status {
+	expected, err := proxyServer("127.0.0.1", port)
+	if err != nil {
+		return Unknown
+	}
+	if c.port == port && time.Since(c.at) < 10*time.Second {
+		return c.status
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	current, err := read(func(name string, args ...string) (string, error) {
+		return runHostContext(ctx, name, args...)
+	})
+	status := Unknown
+	if err == nil {
+		status = current.status(expected)
+	}
+	*c = cmdStatusCache{at: time.Now(), port: port, status: status}
+	return status
+}
+
+// cmdBackup is the macOS and Linux record for one period of proxy ownership.
 type cmdBackup struct {
 	Platform string            `json:"platform"`
 	Applied  string            `json:"applied"`
@@ -43,6 +73,17 @@ type serviceSnapshot struct {
 	HTTPS  proxyEndpoint `json:"https"`
 	SOCKS  proxyEndpoint `json:"socks"`
 	Bypass []string      `json:"bypass"`
+}
+
+func (b cmdBackup) status(expected string) Status {
+	switch b.Platform {
+	case platformDarwin:
+		return darwinStatus(b.Services, expected)
+	case platformGNOME, platformKDE:
+		return linuxStatus(b.Platform, b.Values, expected)
+	default:
+		return Unknown
+	}
 }
 
 func unixBackupPath() (string, error) {
@@ -121,31 +162,43 @@ func writeJSON(path string, v any) error {
 	return nil
 }
 
-// beginCmdBackup saves the current settings on the first call and only updates Applied after that.
-func beginCmdBackup(path, platformName, applied string, capture func() (cmdBackup, error)) (cmdBackup, error) {
+// Re-enabling after a takeover must preserve the replacement proxy. For a
+// partial takeover, keep the old backup for any listeners we still own.
+// The returned function restores the previous backup if a port change fails.
+func beginCmdBackup(path, applied string, current cmdBackup) (func() error, error) {
 	b, exists, err := loadCmdBackup(path)
 	if err != nil {
-		return cmdBackup{}, err
+		return nil, err
 	}
+	previous := b
 	if exists {
 		if b.Applied == "" {
-			return cmdBackup{}, errors.New("系统代理备份缺少 appliedServer")
+			return nil, errors.New("系统代理备份缺少 appliedServer")
 		}
-		if b.Platform != platformName {
-			return cmdBackup{}, errors.New("系统代理备份与当前平台不一致")
+		if b.Platform != current.Platform {
+			return nil, errors.New("系统代理备份与当前平台不一致")
 		}
-	} else {
-		b, err = capture()
-		if err != nil {
-			return cmdBackup{}, err
-		}
-		b.Platform = platformName
+	}
+	switch {
+	case !exists:
+		b = current
+	case current.status(b.Applied) == Unknown:
+		return nil, errors.New("无法确定当前系统代理，已保留原备份")
+	case current.Platform == platformDarwin:
+		b.Services = b.darwinRestoreTargets(current.Services)
+	default:
+		b.Values = b.linuxRestoreTargets(current.Values)
 	}
 	b.Applied = applied
 	if err := writeJSON(path, b); err != nil {
-		return cmdBackup{}, err
+		return nil, err
 	}
-	return b, nil
+	return func() error {
+		if exists && previous.Applied != applied {
+			return writeJSON(path, previous)
+		}
+		return nil
+	}, nil
 }
 
 func openCmdBackup(path string) (cmdBackup, bool, error) {

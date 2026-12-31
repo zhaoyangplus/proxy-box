@@ -243,6 +243,7 @@ b { font-weight: 600; }
 .mchip { font-size: 12px; color: var(--label-2); }
 .mchip + .mchip::before { content: "·"; margin-right: 7px; }
 .mchip.on { color: var(--green-text); }
+.mchip.warn { color: var(--orange-text); }
 .side-tools { display: flex; gap: 8px; }
 .side-tools .grow { flex: 1; justify-content: center; min-width: 0; }
 .side-tools .lbl { overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 12px; font-weight: 500; }

@@ -206,6 +206,7 @@ func (a *appRuntime) selectRequestedNode(clientID, group, node string) (string, 
 			return "", live, detector.SystemSnapshot{}, err
 		}
 		picker.lastSwitch = time.Now()
+		a.setChannelHealth(group, "", 0, time.Time{})
 	}
 	fresh := a.snapshot()
 	msg := nodeSelectMessage(group, node, live)

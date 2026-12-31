@@ -19,13 +19,18 @@ func (a *appRuntime) handleConnections(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2500*time.Millisecond)
 	defer cancel()
+	if r.URL.Query().Get("summary") == "1" {
+		summary, err := mc.ConnectionSummary(ctx)
+		if err != nil {
+			writeUserErr(w, err)
+			return
+		}
+		web.WriteJSON(w, http.StatusOK, summary)
+		return
+	}
 	snap, err := mc.Connections(ctx)
 	if err != nil {
 		writeUserErr(w, err)
-		return
-	}
-	if r.URL.Query().Get("summary") == "1" {
-		web.WriteJSON(w, 200, map[string]any{"uploadTotal": snap.UploadTotal, "downloadTotal": snap.DownloadTotal, "count": len(snap.Connections)})
 		return
 	}
 	cfg, _ := configstore.LoadConfig()

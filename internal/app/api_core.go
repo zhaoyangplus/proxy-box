@@ -11,6 +11,7 @@ import (
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
 	"proxy-box/internal/mihomo"
+	"proxy-box/internal/sysproxy"
 	"proxy-box/internal/web"
 )
 
@@ -26,21 +27,23 @@ type coreSettingsView struct {
 }
 
 type coreStatusResponse struct {
-	OK                bool             `json:"ok"`
-	Running           bool             `json:"running"`
-	PID               int              `json:"pid"`
-	Version           string           `json:"version"`
-	Mode              string           `json:"mode"`
-	MixedPort         int              `json:"mixedPort"`
-	ControllerPort    int              `json:"controllerPort"`
-	AIDedicatedPort   int              `json:"aiDedicatedPort"`
-	SpeedTestPort     int              `json:"speedTestPort"`
-	Settings          coreSettingsView `json:"settings"`
-	SystemProxyActive bool             `json:"systemProxyActive"`
-	GeoReady          bool             `json:"geoReady"`
-	GeoDownloading    bool             `json:"geoDownloading"`
-	GeoError          string           `json:"geoError"`
-	Warning           string           `json:"warning,omitempty"`
+	OK                bool                     `json:"ok"`
+	Running           bool                     `json:"running"`
+	PID               int                      `json:"pid"`
+	Version           string                   `json:"version"`
+	Mode              string                   `json:"mode"`
+	MixedPort         int                      `json:"mixedPort"`
+	ControllerPort    int                      `json:"controllerPort"`
+	AIDedicatedPort   int                      `json:"aiDedicatedPort"`
+	SpeedTestPort     int                      `json:"speedTestPort"`
+	Settings          coreSettingsView         `json:"settings"`
+	SystemProxyActive bool                     `json:"systemProxyActive"`
+	SystemProxyStatus sysproxy.Status          `json:"systemProxyStatus,omitempty"`
+	ChannelHealth     map[string]channelHealth `json:"channelHealth,omitempty"`
+	GeoReady          bool                     `json:"geoReady"`
+	GeoDownloading    bool                     `json:"geoDownloading"`
+	GeoError          string                   `json:"geoError"`
+	Warning           string                   `json:"warning,omitempty"`
 }
 
 type modeResponse struct {
@@ -109,6 +112,7 @@ func (a *appRuntime) coreStatusResponse() (coreStatusResponse, error) {
 	if a != nil {
 		ready, busy, geoErr = a.geoView()
 	}
+	proxyActive, proxyStatus := a.systemProxyView(st, settings)
 	return coreStatusResponse{
 		OK:                true,
 		Running:           st.Running,
@@ -120,7 +124,9 @@ func (a *appRuntime) coreStatusResponse() (coreStatusResponse, error) {
 		AIDedicatedPort:   ai,
 		SpeedTestPort:     speed,
 		Settings:          viewSettings(settings),
-		SystemProxyActive: st.Running && a.proxyActive.Load(),
+		SystemProxyActive: proxyActive,
+		SystemProxyStatus: proxyStatus,
+		ChannelHealth:     a.channelHealthSnapshot(st.Running),
 		GeoReady:          ready,
 		GeoDownloading:    busy,
 		GeoError:          geoErr,
@@ -128,6 +134,7 @@ func (a *appRuntime) coreStatusResponse() (coreStatusResponse, error) {
 }
 
 func (a *appRuntime) handleCoreStatus(rw http.ResponseWriter, r *http.Request) {
+	rw.Header().Set("Cache-Control", "no-store")
 	body, err := a.coreStatusResponse()
 	if err != nil {
 		writeUserErr(rw, err)

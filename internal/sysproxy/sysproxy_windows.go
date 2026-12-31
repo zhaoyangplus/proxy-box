@@ -22,6 +22,15 @@ func liveClient() (*Client, error) {
 	return live, liveErr
 }
 
+// Check only reads the current user's proxy settings.
+func Check(port int) Status {
+	c, err := liveClient()
+	if err != nil {
+		return Unknown
+	}
+	return c.check(port)
+}
+
 // Set enables the live Windows system proxy.
 func Set(host string, port int, bypass string) error {
 	c, err := liveClient()

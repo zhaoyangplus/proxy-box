@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -67,8 +68,14 @@ func (a *appRuntime) restoreSubscriptions(ctx context.Context, before []configst
 }
 
 // Caller holds opMu and passes the ID validated by subscription.Fetch.
+// An unchanged provider needs neither a write nor an undo operation.
 func (a *appRuntime) replaceProvider(id string, data []byte) (func() error, error) {
 	path := filepath.Join(a.coreDir, "providers", id+".txt")
+	// Compare normalized plaintext, but keep the original on-disk bytes for
+	// rollback. A missing or damaged cache still needs a fresh copy.
+	if current, err := configstore.ReadProvider(path); err == nil && bytes.Equal(current, data) {
+		return nil, nil
+	}
 	old, err := os.ReadFile(path)
 	missing := os.IsNotExist(err)
 	if err != nil && !missing {
@@ -106,13 +113,13 @@ func (a *appRuntime) updateSubscription(ctx context.Context, sub configstore.Sub
 	return d.sub, d.err
 }
 
-// Network I/O precedes opMu. Once acquired, publish all successful downloads
-// with one reload, preserving edits made while the downloads were in flight.
+// Network I/O precedes opMu. Reload once if any provider changed, preserving
+// edits made while the downloads were in flight.
 func (a *appRuntime) publishDownloads(ctx context.Context, downloads []*subDownload) error {
 	a.opMu.Lock()
-	reloaded, err := a.commitDownloads(ctx, downloads)
+	refreshCounts, err := a.commitDownloads(ctx, downloads)
 	a.opMu.Unlock()
-	if reloaded {
+	if refreshCounts {
 		a.noteProviderCounts(ctx)
 	}
 	return err
@@ -134,6 +141,7 @@ func (a *appRuntime) commitDownloads(ctx context.Context, downloads []*subDownlo
 	}
 	var changed []int
 	dirty := false
+	refreshCounts := false
 	for _, d := range downloads {
 		idx := subIndex(subs, d.sub.ID)
 		if idx < 0 {
@@ -156,9 +164,15 @@ func (a *appRuntime) commitDownloads(ctx context.Context, downloads []*subDownlo
 			if err != nil {
 				return false, errors.Join(err, rollback())
 			}
-			undos = append(undos, undo)
-			changed = append(changed, idx)
-			cur.NodeCount, cur.Usage, cur.UpdatedAt = d.result.NodeCount, d.result.Usage, time.Now()
+			if undo != nil {
+				undos = append(undos, undo)
+				changed = append(changed, idx)
+				cur.NodeCount = d.result.NodeCount
+			}
+			// Keep the core's filtered count on a cache hit. The core may
+			// have started since the last refresh, so still ask it for counts.
+			refreshCounts = true
+			cur.Usage, cur.UpdatedAt = d.result.Usage, time.Now()
 		} else {
 			before[idx].LastError = publicErr(d.err)
 		}
@@ -172,7 +186,7 @@ func (a *appRuntime) commitDownloads(ctx context.Context, downloads []*subDownlo
 		return false, errors.Join(err, rollback())
 	}
 	if len(changed) == 0 {
-		return false, nil
+		return refreshCounts, nil
 	}
 	if err := a.reloadLive(ctx, nil); err != nil {
 		for _, i := range changed {

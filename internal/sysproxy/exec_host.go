@@ -2,6 +2,7 @@ package sysproxy
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os/exec"
 	"strings"
@@ -10,7 +11,11 @@ import (
 // runHost runs a local executable and returns its stdout.
 // A non-nil error includes stderr so callers can tell permission failures from other failures.
 func runHost(name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
+	return runHostContext(context.Background(), name, args...)
+}
+
+func runHostContext(ctx context.Context, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

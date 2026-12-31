@@ -6,6 +6,7 @@ package sysproxy
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -56,7 +57,7 @@ type stringState struct {
 	Value   string `json:"value"`
 }
 
-// backup is the on-disk record. Original key states stay as first captured.
+// backup is the on-disk record for one period of proxy ownership.
 // AppliedServer is the ProxyServer value this program wrote.
 type backup struct {
 	ProxyEnable   dwordState  `json:"proxyEnable"`
@@ -92,8 +93,8 @@ func BackupPath() (string, error) {
 
 // Set writes ProxyEnable=1, ProxyServer=host:port, and ProxyOverride=bypass,
 // then deletes AutoConfigURL and refreshes WinINet. An empty bypass uses
-// DefaultBypass. The first call saves the previous values. Later calls keep
-// that backup and only update AppliedServer.
+// DefaultBypass. Port changes keep the previous values only while we own the
+// old listener. Re-enabling after a takeover starts a new backup.
 func (c *Client) Set(host string, port int, bypass string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -140,20 +141,32 @@ func (c *Client) set(host string, port int, bypass string) error {
 	if exists && b.AppliedServer == "" {
 		return fmt.Errorf("系统代理备份缺少 appliedServer")
 	}
-	if !exists {
-		b, err = c.snapshot()
-		if err != nil {
-			return err
-		}
+	now, err := c.snapshot()
+	if err != nil {
+		return err
+	}
+	previous := b
+	if !exists || !now.ownedBy(b.AppliedServer) {
+		b = now
 	}
 	b.AppliedServer = server
 	if err := saveBackup(c.path, b); err != nil {
 		return err
 	}
-	if err := c.apply(server, bypass); err != nil {
+	target := backup{
+		ProxyEnable: dwordState{true, 1}, ProxyServer: stringState{true, server},
+		ProxyOverride: stringState{true, bypass},
+	}
+	if err := c.change(now, target); err != nil {
+		// A failed port change must leave the original listener recoverable.
+		if exists && previous.AppliedServer != server {
+			if current, readErr := c.snapshot(); readErr == nil && current == now {
+				err = errors.Join(err, saveBackup(c.path, previous))
+			}
+		}
 		return err
 	}
-	return c.notify()
+	return nil
 }
 
 func (c *Client) restore() error {
@@ -170,29 +183,21 @@ func (c *Client) restore() error {
 	if b.AppliedServer == "" {
 		return fmt.Errorf("系统代理备份缺少 appliedServer")
 	}
-	current, ok, err := c.reg.GetString(nameProxyServer)
+	current, err := c.snapshot()
 	if err != nil {
 		return err
 	}
-	if !ok || current != b.AppliedServer {
+	if !current.ownedBy(b.AppliedServer) {
 		return removeBackup(c.path)
 	}
-	if err := c.restoreDWord(nameProxyEnable, b.ProxyEnable); err != nil {
-		return err
-	}
-	if err := c.restoreString(nameProxyOverride, b.ProxyOverride); err != nil {
-		return err
-	}
-	if err := c.restoreString(nameAutoConfigURL, b.AutoConfigURL); err != nil {
-		return err
-	}
-	if err := c.restoreString(nameProxyServer, b.ProxyServer); err != nil {
-		return err
-	}
-	if err := c.notify(); err != nil {
+	if err := c.change(current, b); err != nil {
 		return err
 	}
 	return removeBackup(c.path)
+}
+
+func (b backup) ownedBy(server string) bool {
+	return b.ProxyEnable.Value == 1 && b.ProxyServer.Value == server && strings.TrimSpace(b.AutoConfigURL.Value) == ""
 }
 
 func (c *Client) ready() error {
@@ -233,17 +238,47 @@ func (c *Client) snapshot() (backup, error) {
 	return b, nil
 }
 
-func (c *Client) apply(server, bypass string) error {
-	if err := c.reg.SetString(nameProxyServer, server); err != nil {
+// A half-written setting (for example, our server with the original PAC)
+// looks like an external takeover. Undo our own completed writes now, while
+// the before and intended values are known, so a later retry is unambiguous.
+func (c *Client) change(before, target backup) error {
+	write := func(from, to backup) error {
+		for _, item := range []struct {
+			name     string
+			from, to stringState
+		}{
+			{nameProxyServer, from.ProxyServer, to.ProxyServer},
+			{nameProxyOverride, from.ProxyOverride, to.ProxyOverride},
+			{nameAutoConfigURL, from.AutoConfigURL, to.AutoConfigURL},
+		} {
+			if item.from != item.to {
+				if err := c.restoreString(item.name, item.to); err != nil {
+					return err
+				}
+			}
+		}
+		if from.ProxyEnable != to.ProxyEnable {
+			if err := c.restoreDWord(nameProxyEnable, to.ProxyEnable); err != nil {
+				return err
+			}
+		}
+		return c.notify()
+	}
+	err := write(before, target)
+	if err == nil {
+		return nil
+	}
+	current, readErr := c.snapshot()
+	if readErr != nil || current == before {
+		return errors.Join(err, readErr)
+	}
+	// Do not roll back an external change made during the failed write.
+	if current.ProxyServer != target.ProxyServer || current.ProxyEnable != target.ProxyEnable && current.ProxyEnable != before.ProxyEnable ||
+		current.AutoConfigURL != target.AutoConfigURL && current.AutoConfigURL != before.AutoConfigURL ||
+		current.ProxyOverride != target.ProxyOverride && current.ProxyOverride != before.ProxyOverride {
 		return err
 	}
-	if err := c.reg.SetDWord(nameProxyEnable, 1); err != nil {
-		return err
-	}
-	if err := c.reg.SetString(nameProxyOverride, bypass); err != nil {
-		return err
-	}
-	return c.reg.DeleteValue(nameAutoConfigURL)
+	return errors.Join(err, write(current, before))
 }
 
 func (c *Client) restoreDWord(name string, state dwordState) error {

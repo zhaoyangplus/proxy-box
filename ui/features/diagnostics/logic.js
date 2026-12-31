@@ -121,6 +121,59 @@
     return !!(open && Object.prototype.hasOwnProperty.call(open, key) && open[key]);
   }
 
+  function localKey(data) {
+    if (!data) return "";
+    return JSON.stringify([data.channel, data.running, data.port, data.mode, data.node, data.chainName, data.chainPath, data.tunEnabled, data.tunStack, data.dnsMode]);
+  }
+
+  function localHTML(data, canPreview) {
+    var u = util();
+    if (!data) return '<div class="notice">' + u.ic("info") + "<span>正在读取本机状态…</span></div>";
+    var port = portNumber(data.port);
+    var mode = { rule: "规则分流", global: "全局代理", direct: "全部直连" }[data.mode] || "未知";
+    var proxy = data.server ? "服务器模式不接管" : !data.running ? "内核已停止" :
+      ({ active: "已接管日常入口", disabled: "系统已关闭代理", other: "系统代理已变更", unknown: "状态待核实" }[data.systemProxyStatus] || "未接管");
+    var health = data.health;
+    var recent = "暂无匹配记录";
+    if (!data.running) recent = "内核已停止";
+    else if (data.chainName) recent = "请在代理节点中测试链路";
+    else if (data.mode === "direct" || data.node === "DIRECT") recent = "直连模式不检测节点";
+    else if (health && health.node && health.node === data.node && isFinite(Date.parse(health.checkedAt))) {
+      recent = (health.delayMs > 0 ? Math.round(health.delayMs) + " ms" : "未通过") + " · " +
+        new Date(health.checkedAt).toLocaleTimeString("zh-CN", { hour12: false });
+    }
+    var selection = data.running ? data.node || "未获取到当前节点" : "等待内核启动";
+    if (data.running && data.chainName) {
+      selection = data.chainName;
+      if (Array.isArray(data.chainPath) && data.chainPath.length) selection += " · " + data.chainPath.join(" → ");
+    }
+    var tun = data.server ? "服务器模式不启用" : data.tunEnabled ?
+      (data.tunStack || "mixed") + " · " + (data.dnsMode || "DNS 模式未知") : "TUN 与内核 DNS 均已关闭";
+    var warning = !data.server && data.running && (data.systemProxyStatus === "other" || data.systemProxyStatus === "disabled");
+    var rows = [
+      [data.running ? "本机入口" : "配置入口", port ? "127.0.0.1:" + port : "端口未知"],
+      [data.running ? "路由模式" : "路由配置", mode],
+      ["系统代理", proxy, warning],
+      [data.chainName ? "通道链路" : "通道节点", selection],
+      ["最近健康检查", recent, recent.indexOf("未通过") === 0],
+      ["TUN / DNS 配置（未实测）", tun]
+    ];
+    var note = !data.running ? "内核已停止。启动后可检测端口、探测出口及服务连通性。" :
+      warning ? "系统代理与预期不一致。请前往总览重新启用或取消接管。" :
+      data.channel === "ai" && (data.mode === "direct" || data.mode === "global") ? "此模式下专属入口仍固定使用专属通道，应用和网站规则暂停生效。" :
+      data.mode === "direct" ? "日常入口直连，所选节点不参与转发。" :
+      data.mode === "global" ? "全局模式按内核全局选择转发，通道节点仅供参考。" :
+      "通道选择仅供参考。不同域名可能命中不同规则，可在实时连接中核对。";
+    return '<section class="card diag-local"><div class="card-h"><h2 class="card-t">' +
+      (data.channel === "daily" ? "日常代理" : "专属通道") + (data.server ? " · 服务器状态" : " · 本机状态") + "</h2>" +
+      (canPreview ? '<button type="button" class="btn sm tinted" data-act="preview">模拟分流</button>' : "") +
+      '</div><dl>' + rows.map(function (row) {
+        return '<div><dt class="caption">' + u.esc(row[0]) + '</dt><dd' + (row[2] ? ' class="diag-alert"' : "") + '>' + u.esc(row[1]) + "</dd></div>";
+      }).join("") + '</dl><div class="diag-note caption"><span>' + u.esc(note) + "</span>" +
+      (warning || !data.running ? '<button type="button" class="btn sm plain" data-act="overview">前往总览</button>' : "") +
+      "</div></section>";
+  }
+
   function rowHTML(row, channel, open) {
     var u = util();
     var opened = isOpen(open, channel, row.id);
@@ -145,7 +198,7 @@
     var port = portNumber(report.port);
     var host = port ? "127.0.0.1:" + port : "";
     var exit = [report.exitIp, report.exitRegionName].filter(Boolean).join(" · ");
-    var caption = "出口 " + (exit || "\u2014");
+    var caption = "Cloudflare 探测出口 " + (exit || "\u2014");
     if (report.checkedAt) caption += " · 检测于 " + report.checkedAt;
     var issues = totals.issues || 0;
     var pill = !totals.total
@@ -157,8 +210,8 @@
     var list = rows.length
       ? rows.map(function (row) { return rowHTML(row, channel, state.open); }).join("")
       : '<div class="row"><span class="caption">' + (state.onlyIssues ? "没有异常项，所有检测都通过了。" : "没有检测项。") + "</span></div>";
-    var notice = channel === "daily"
-      ? '<div class="notice" data-ch="daily">' + u.ic("info") + "<span>日常代理用于浏览器与常规流量；指定为「专属」的应用与内置 AI 域名走专属通道。</span></div>"
+    var notice = channel === "daily" && !state.hasLocal
+      ? '<div class="notice" data-ch="daily">' + u.ic("info") + "<span>日常代理用于浏览器与常规流量。规则分流时，内置 AI 域名可能走专属通道。</span></div>"
       : "";
     return '<div class="diag" data-ch="' + channel + '">' +
       '<section class="card diag-sum">' +
@@ -166,8 +219,8 @@
           '<circle class="trk" cx="30" cy="30" r="24"></circle>' +
           '<circle class="val" cx="30" cy="30" r="24" stroke-dasharray="' + totals.circumference.toFixed(1) + '" stroke-dashoffset="' + totals.dashOffset.toFixed(1) + '"></circle>' +
         "</svg><b>" + u.esc(totals.label) + "</b></div>" +
-        '<div class="diag-info"><div class="card-t">' + (channel === "ai" ? "专属通道" : "日常代理通道") +
-          (host ? ' · <span class="mono">' + u.esc(host) + "</span>" : "") + "</div>" +
+        '<div class="diag-info"><div class="card-t">' + (state.hasLocal ? "连通性实测" : channel === "ai" ? "专属通道" : "日常代理通道") +
+          (host && !state.hasLocal ? ' · <span class="mono">' + u.esc(host) + "</span>" : "") + "</div>" +
           '<div class="caption">' + u.esc(caption) + "</div><div>" + pill + "</div></div>" +
         '<label class="only-issues" data-act="only">只看异常' +
           u.sw(!!state.onlyIssues, 'id="dgOnly" aria-label="只看异常"', !!state.inflight, "sm") + "</label>" +
@@ -261,6 +314,8 @@
   }
 
   return {
+    localHTML: localHTML,
+    localKey: localKey,
     portNumber: portNumber,
     mapStatus: mapStatus,
     ringTotals: ringTotals,

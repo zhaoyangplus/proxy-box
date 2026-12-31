@@ -122,9 +122,24 @@ func TestPortConflictDoesNotStopRunningCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tcp.Close()
-	udp, err := net.ListenPacket("udp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	// TCP and UDP assign ephemeral ports independently. CheckAvailable tests
+	// TCP first, so reserve a UDP port whose TCP counterpart is free.
+	var udp net.PacketConn
+	for range 20 {
+		candidate, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		check, err := net.Listen("tcp4", candidate.LocalAddr().String())
+		if err == nil {
+			check.Close()
+			udp = candidate
+			break
+		}
+		candidate.Close()
+	}
+	if udp == nil {
+		t.Fatal("could not isolate a UDP-only port conflict")
 	}
 	defer udp.Close()
 	f := &fakeCore{running: true, ports: core.Ports{Mixed: 1, Controller: 2, AIDedicated: 3, SpeedTest: 4}}

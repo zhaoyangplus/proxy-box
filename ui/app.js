@@ -60,6 +60,12 @@
     cancelStart: false
   };
   var es = null;
+  var coreTimer = 0;
+  var retryTimer = 0;
+  var parkTimer = 0;
+  var pending = 0;
+  var traySequence = -1;
+  var inTray = false;
   var retryMs = 1000;
   var dropped = false;
   var toastTimer = 0;
@@ -109,12 +115,14 @@
     return node;
   }
 
-  function api(method, path, body) {
+  function api(method, path, body, signal) {
     var opts = { method: method, headers: { Accept: "application/json" } };
+    if (signal) opts.signal = signal;
     if (body !== undefined) {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(body);
     }
+    pending++;
     return fetch(path, opts).then(function (res) {
       if (server && res.status === 401) window.location.replace("/login");
       return res.text().then(function (text) {
@@ -133,7 +141,7 @@
     }).catch(function (err) {
       if (err && err.name === "TypeError") throw new Error("网络请求失败");
       throw err;
-    });
+    }).finally(function () { pending--; });
   }
 
   function on(type, fn) {
@@ -693,8 +701,10 @@
     if (mode) mode.textContent = MODE_LABEL[modeKey] || modeKey;
     var proxyOn = !!(core && core.systemProxyActive);
     if (sys) {
-      sys.textContent = server ? "服务器" : proxyOn ? "系统代理 开" : "系统代理 关";
-      sys.classList.toggle("on", proxyOn);
+      var stateLabel = core && { other: "代理已更改", disabled: "代理已关闭", unknown: "代理待核实" }[core.systemProxyStatus];
+      sys.textContent = server ? "服务器" : stateLabel || (proxyOn ? "系统代理 开" : "系统代理 关");
+      sys.classList.toggle("on", proxyOn && !stateLabel);
+      sys.classList.toggle("warn", !server && !!stateLabel);
     }
   }
 
@@ -755,6 +765,17 @@
 
   function dispatch(msg) {
     if (!msg || typeof msg !== "object" || !msg.type) return;
+    if (msg.type === "window") {
+      var sequence = Number(msg.sequence || 0);
+      if (sequence <= traySequence) return;
+      traySequence = sequence;
+      inTray = !!msg.hidden;
+      clearTimeout(parkTimer);
+      if (inTray) parkTimer = setTimeout(parkWhenIdle, 30000);
+      visibility();
+      return;
+    }
+    if (state.hidden && msg.type !== "open_update") return;
     if (msg.type === "core" && msg.core) applyCoreEvent(msg.core);
     if (msg.type === "sync") {
       if (msg.snapshot) state.snapshot = msg.snapshot;
@@ -765,19 +786,26 @@
     eachTab("onSSE", msg);
   }
 
-  function connectEvents() {
+  function disconnectEvents() {
+    clearTimeout(retryTimer);
     if (es) {
       es.onopen = null;
       es.onmessage = null;
       es.onerror = null;
       es.close();
+      es = null;
     }
+  }
+
+  function connectEvents() {
+    disconnectEvents();
+    if (state.hidden && traySequence < 0) return;
     es = new EventSource("/api/events");
     es.onopen = function () {
       var again = dropped;
       dropped = false;
       retryMs = 1000;
-      if (again) {
+      if (again && !state.hidden) {
         refreshCore().catch(function () {});
         refreshSnapshot().catch(function () {});
         emit("reconnect", {});
@@ -793,9 +821,49 @@
       if (es && es.readyState === EventSource.CLOSED) {
         var wait = retryMs;
         retryMs = Math.min(retryMs * 2, 15000);
-        setTimeout(connectEvents, wait);
+        retryTimer = setTimeout(connectEvents, wait);
       }
     };
+  }
+
+  function parkWhenIdle() {
+    if (!inTray) return;
+    // Never throw away a draft or interrupt an operation owned by this page.
+    var tab = tabs[current];
+    if (pending || state.holdDownload || !$("sheet").hidden || (tab && tab.keepAlive && tab.keepAlive())) {
+      parkTimer = setTimeout(parkWhenIdle, 30000);
+      return;
+    }
+    var sequence = traySequence;
+    api("POST", "/api/tray/park", { tab: current, sequence: sequence }).catch(function () {
+      if (inTray && sequence === traySequence) parkTimer = setTimeout(parkWhenIdle, 30000);
+    });
+  }
+
+  function visibility() {
+    var hidden = inTray || !!document.hidden;
+    if (state.hidden === hidden) return;
+    var resuming = state.hidden === true;
+    state.hidden = hidden;
+    clearInterval(coreTimer);
+    if (hidden) {
+      clearTimeout(snapshotTimer);
+      snapshotTimer = 0;
+      // Native windows receive the restore event through this stream.
+      if (traySequence < 0) disconnectEvents();
+      eachTab("onVisibility", false);
+      emit("visibility", false);
+      return;
+    }
+    if (!es) connectEvents();
+    coreTimer = setInterval(function () { refreshCore().catch(function () {}); }, 10000);
+    if (!resuming) return;
+    eachTab("onVisibility", true);
+    emit("visibility", true);
+    refreshCore().catch(function () {});
+    refreshSnapshot().then(function (snap) {
+      if (!state.hidden) dispatch({ type: "sync", snapshot: snap });
+    }).catch(function () {});
   }
 
   function paintVersion() {
@@ -1065,13 +1133,17 @@
     bindShell();
     applyTheme();
     document.documentElement.style.setProperty("--glass-alpha", U.glassAlpha(glassGet()));
-    goTab("overview", { initial: true });
-    connectEvents();
+    var resume = /^#resume-([a-z]+)$/.exec(window.location.hash);
+    var start = resume && TAB_ORDER.includes(resume[1]) ? resume[1] : "overview";
+    if (resume) window.history.replaceState(null, "", window.location.pathname);
+    goTab(start, { initial: true });
+    document.addEventListener("visibilitychange", visibility);
+    visibility();
     refreshCore().catch(function () {});
     refreshSnapshot().catch(function () {});
     loadVersion();
-    if (!server) checkUpdate();
-    setInterval(function () { refreshCore().catch(function () {}); }, 10000);
+    if (!server && !resume) checkUpdate();
+    if (!server && resume && resume[1] === "update" && PB.openUpdate) PB.openUpdate();
     requestAnimationFrame(function () { placeNav(false); });
   });
 })();

@@ -229,9 +229,10 @@ test("selection comparison exposes separate switches and steppers in place of ex
   assert.equal(page.root.textContent.includes("应用路径"), false);
   assert.equal(get("专属通道自动优选").attrs["aria-checked"], "false");
   assert.equal(get("日常代理自动优选").attrs["aria-checked"], "true");
-  get("增加日常代理 · 自动延迟检测周期").click();
-  assert.equal(get("日常代理 · 自动延迟检测周期").value, "4");
-  assert.equal(get("专属通道 · 自动延迟检测周期").value, "3");
+  assert.match(page.root.textContent, /当前节点通常每 15 秒单独检测/);
+  get("增加日常代理 · 整组延迟检测周期").click();
+  assert.equal(get("日常代理 · 整组延迟检测周期").value, "4");
+  assert.equal(get("专属通道 · 整组延迟检测周期").value, "3");
   get("专属通道 · 故障重试间隔").onInput("4");
   assert.ok(page.root.textContent.includes("请输入 5～60 的整数"));
   get("专属通道 · 故障重试间隔").onInput("5");

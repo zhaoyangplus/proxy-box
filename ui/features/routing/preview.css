@@ -1,0 +1,48 @@
+.sheet:has(.route-preview) { width: min(590px, 100%); min-width: 0; }
+.route-preview, .rp-result { overflow-wrap: anywhere; }
+.rp-label, .rp-actions, .rp-channel, .rp-source, .rp-outcome {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.rp-label, .rp-actions { justify-content: space-between; }
+.rp-pick {
+  display: inline-flex; align-items: center; gap: 3px; min-height: 24px; padding: 0;
+  background: none; border: 0; color: var(--blue-text); font-weight: 600; cursor: pointer;
+}
+.rp-pick .i { width: 13px; height: 13px; }
+.route-preview .field[aria-invalid="true"] { border-color: var(--red); }
+.rp-actions { margin-top: 3px; gap: 12px; }
+.rp-channel { gap: 10px; font-size: 12px; font-weight: 600; }
+.rp-result { margin-top: 18px; }
+.rp-summary { padding: 13px 16px; border-radius: 16px; background: var(--tint-wash); }
+.rp-source { font-size: 12px; }
+.rp-outcome { margin: 3px 0; gap: 8px; font-size: 12px; }
+.rp-outcome strong { color: var(--tint-text); font-size: 17px; line-height: 1.35; }
+.rp-outcome .rp-uncertain { color: var(--orange-text); }
+.rp-uncertain .i { margin-right: 5px; vertical-align: -2px; }
+.rp-notes { margin: 10px 2px; font-size: 12px; }
+.rp-notes p + p { margin-top: 5px; }
+.rp-result h3 { margin: 17px 0 4px; color: var(--label); font-size: 14px; }
+.rp-result h3 .caption { margin-left: 5px; font-weight: 400; }
+.rp-result ol { list-style: none; margin: 0; padding: 0; }
+.rp-result li { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 10px; padding: 12px 0; }
+.rp-result li + li { border-top: 1px solid var(--sep); }
+.rp-result li:last-child { padding-bottom: 0; }
+.rp-order {
+  min-width: 22px; height: 22px; padding: 0 5px; border-radius: 8px; background: var(--fill);
+  text-align: center; font: 600 12px/22px var(--mono);
+}
+.rp-source b, .rp-rule { color: var(--label); }
+.rp-rule { margin: 3px 0; }
+.rp-rule span { color: var(--label-3); }
+
+@media (max-width: 460px) {
+  .rp-channel, .rp-actions .btn { width: 100%; }
+  .rp-channel .seg, .rp-channel .seg-btn { flex: 1; }
+  .rp-channel .seg-btn { padding-inline: 6px; }
+  .rp-summary { padding: 12px; }
+  .sheet:has(.route-preview) .sheet-ic { display: none; }
+}
+@media (max-width: 380px) {
+  #rtPreview .i { display: none; }
+  #rtPreview, #rtAdd { padding-inline: 9px; }
+}

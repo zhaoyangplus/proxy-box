@@ -52,7 +52,7 @@
   }
 
   function watchUpdate(polling) {
-    if (!polling) {
+    if (!polling || PB.state.hidden) {
       if (updateTimer) clearInterval(updateTimer);
       updateTimer = 0;
       return;
@@ -133,6 +133,11 @@
 
   PB.on("update", function (msg) {
     ingestUpdate((msg && msg.update) || {});
+  });
+
+  PB.on("visibility", function (visible) {
+    if (!visible) watchUpdate(false);
+    else if (view && view.kind === "progress") pullUpdate();
   });
 
   PB.on("reconnect", function () {

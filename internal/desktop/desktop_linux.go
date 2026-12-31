@@ -11,6 +11,7 @@ package desktop
 #include <string.h>
 
 extern void pbDesktopDrain(void);
+extern int pbDesktopHideOnClose(void);
 
 static GtkWidget *gWindow;
 static WebKitWebView *gView;
@@ -21,6 +22,12 @@ static GtkFileFilter *gFilter;
 
 static gboolean pb_desktop_idle(gpointer data);
 static gboolean pb_desktop_quit_idle(gpointer data);
+
+static gboolean pb_on_delete(GtkWidget *w, GdkEvent *event, gpointer data) {
+	if (!pbDesktopHideOnClose()) return FALSE;
+	gtk_widget_hide(w);
+	return TRUE;
+}
 
 static void pb_on_destroy(GtkWidget *w, gpointer data) {
 	(void)data;
@@ -77,6 +84,7 @@ int pb_desktop_open(const char *title, int width, int height, const char *data_d
 		return 0;
 	}
 	gtk_container_add(GTK_CONTAINER(gWindow), GTK_WIDGET(gView));
+	g_signal_connect(gWindow, "delete-event", G_CALLBACK(pb_on_delete), NULL);
 	g_signal_connect(gWindow, "destroy", G_CALLBACK(pb_on_destroy), NULL);
 	gtk_widget_show_all(gWindow);
 	gReady = 1;

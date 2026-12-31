@@ -6,9 +6,9 @@
 
 **在 Windows、macOS 和 Linux 上，为不同应用和网站选择各自的网络出口。** 浏览器走日常代理，开发工具走专属通道，某个网站还可以固定使用一个节点。打开实时连接，就能看到每条连接命中了哪条规则。
 
-[下载 v3.0.4](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.4) · [最新版本](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux 服务器版](#linux-服务器版) · [快速开始](#快速开始) · [常见问题](#常见问题) · [反馈问题](https://github.com/zhaoyangplus/proxy-box/issues)
+[下载 v3.0.5](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.5) · [最新版本](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux 服务器版](#linux-服务器版) · [快速开始](#快速开始) · [常见问题](#常见问题) · [反馈问题](https://github.com/zhaoyangplus/proxy-box/issues)
 
-**v3.0.4** 支持把 2～4 个节点串成一条代理链，也可用密码加密订阅和本地节点缓存。[查看与 v3.0.3 的区别及升级提示](docs/release-notes.md)
+**v3.0.5** 支持模拟分流、解释规则冲突、查看默认规则连接和命中统计。连接诊断增加本机状态与排查建议，自动选线、订阅刷新和后台资源占用也有改进。[查看与 v3.0.4 的区别](docs/release-notes.md)
 
 ![总览中的双通道节点、实时流量曲线和路由模式](docs/images/overview.png)
 
@@ -16,13 +16,13 @@
 
 ## 桌面版下载安装
 
-按系统和处理器选择 **v3.0.4 压缩包**。六个压缩包都包含 [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo)，无需另装代理客户端。下载后可对照 [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/SHA256SUMS.txt) 校验。
+按系统和处理器选择 **v3.0.5 压缩包**。六个压缩包都包含 [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo)，无需另装代理客户端。下载后可对照 [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/SHA256SUMS.txt) 校验。
 
 | 系统 | Intel / AMD | ARM |
 | --- | --- | --- |
-| Windows | [x64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-windows-amd64.zip) | [ARM64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-windows-arm64.zip) |
-| macOS | [Intel · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-darwin-amd64.zip) | [Apple Silicon · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-darwin-arm64.zip) |
-| Linux | [x86-64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-linux-amd64.tar.gz) | [ARM64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-linux-arm64.tar.gz) |
+| Windows | [x64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-windows-amd64.zip) | [ARM64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-windows-arm64.zip) |
+| macOS | [Intel · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-darwin-amd64.zip) | [Apple Silicon · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-darwin-arm64.zip) |
+| Linux | [x86-64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-linux-amd64.tar.gz) | [ARM64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-linux-arm64.tar.gz) |
 
 - **Windows** 解压整个目录，运行对应架构的 `ProxyBox-windows-*.exe`。桌面窗口使用 WebView2。发布页单独列出的 EXE 不含内核，首次使用时可能需要联网下载。
 - **macOS** 解压后将 `ProxyBox.app` 移到「应用程序」。应用使用临时签名，未经 Apple 公证。若首次打开受阻，请先核实下载来源和校验值，再到「系统设置 → 隐私与安全性」允许打开。
@@ -30,9 +30,9 @@
 
 ## Linux 服务器版
 
-服务器没有图形桌面时，使用 **Proxy Box Server**。两个 v3.0.4 服务器包均已内置 mihomo，无需编译或安装 GTK、WebKit。
+服务器没有图形桌面时，使用 **Proxy Box Server**。两个 v3.0.5 服务器包均已内置 mihomo，无需编译或安装 GTK、WebKit。
 
-[Linux x86-64 (amd64)](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-server-linux-amd64.tar.gz) · [Linux ARM64](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-server-linux-arm64.tar.gz) · [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/SHA256SUMS.txt)
+[Linux x86-64 (amd64)](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-server-linux-amd64.tar.gz) · [Linux ARM64](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-server-linux-arm64.tar.gz) · [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/SHA256SUMS.txt)
 
 **1. 在服务器上解压并启动**
 
@@ -93,6 +93,12 @@ ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@server
 
 自定义规则只在规则分流模式下生效，请用新连接验证。固定节点按订阅和节点原名匹配。**若订阅停用或节点改名、被筛除，对应连接会被阻止**，请重新指定节点或恢复默认。
 
+### 模拟分流
+
+在「智能分流 → 模拟分流」填写域名、IP 或 HTTP(S) 网址，选择日常或专属入口。可选填进程名或完整可执行文件路径，也可以从已有规则选择。比如先用 `example.org` 模拟网站直连，再加上指定了专属通道的编辑器进程，就能看到哪条规则优先、哪些策略冲突。
+
+模拟按 TCP 连接推演，不访问输入的目标、不改规则。内核运行时会读取本机策略组的当前选择，停机时使用保存的配置。需要地理库、实际解析结果或更完整的进程路径时，会提示进一步确认。全局代理和全部直连模式下，专属端口仍固定使用专属通道。
+
 ## 创建代理链
 
 1. 启动内核，打开 **代理节点 → 新建链路**。依次选择入口和出口，需要时点击「添加中转」。一条链路使用 2～4 个不同节点，最后一跳决定出口 IP。
@@ -113,7 +119,26 @@ ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@server
 
 这里只显示经过内核的连接。页面可见时约每秒采样一次，短连接可能漏采。「已结束」仅在当前窗口内存中保留最近 300 条采样记录。暂停刷新、切换页面或隐藏窗口会中断采样。
 
+- **默认规则** 将命中 `MATCH` 或 `FINAL` 的连接按目标、应用、入口与通道分组，连接结束后仍可查看样本、为域名补充规则。
+- **命中统计** 按规则、规则值和通道汇总，持续连接只计一次。点开一组再选择样本，可从详情进入「模拟分流」，对照当前配置和历史命中结果。
+
+两个视图共用当前窗口内存中最近 1000 条样本。清空采样会保留独立的「已结束」列表，内核停止会清空采样。统计不包含未采到的连接。
+
+### 后台运行与资源占用
+
+总览生成流量摘要时，内核仍会返回完整的连接数据。Proxy Box 只提取流量总量和连接数，省去为每条连接构建详情的开销。完整状态检测的频率已降低，配置或内核状态变化、重新打开窗口等事件会触发检查。轻量健康检查会复用节点信息。
+
+支持隐藏到托盘的桌面版会在窗口隐藏且空闲约 30 秒后卸载 WebView 页面，主程序和正在运行的内核继续工作。有未保存的设置、打开的弹窗或未完成的页面操作时，卸载会延后。重新打开窗口会回到上次所在页面。卸载会清空流量曲线、连接采样历史和临时筛选，自动切换历史仍保留在主程序内存中。
+
+### 连接诊断
+
+按 `Ctrl+5`（macOS 用 `⌘5`）切换到连接诊断。上方显示入口、模式、节点或链路、健康检查和 TUN / DNS 配置，停机时也能核对本地设置。内核运行时，下方显示通过所选端口发起的连通性实测，异常项可展开查看建议。Cloudflare 探测到的出口仅对应本次探测，各服务可能命中不同规则。切换通道或离开页面会取消进行中的检测。
+
 ## 选择节点
+
+在「总览」查看两个通道最近一次检测的时间和结果。正常情况下，当前节点约每 15 秒检查一次。首次失败后按故障重试间隔复查，同一节点连续失败才会提前检测整组。使用旧的整组测速结果准备自动换节点时，会先复测最多 3 个候选。全部失败则保留原选择。「全部直连」和使用代理链的通道暂停自动检测与选线。
+
+「总览 → 切换历史」列出后台自动切换的时间、通道、原节点、新节点及原因，也会记录没有可用替补的情况。两个通道共用最近 100 条记录，连续相同的失败按通道合并。记录只保存在运行进程的内存里，可以手动清空。手动选点和内核自动组内部的变化不在记录范围内。
 
 日常代理更看重吞吐量，专属通道更看重稳定性。智能优选综合延迟、成功率、延迟波动和最近 30 分钟的测速记录评分。没有测速记录时使用中性值，后台不会自动下载测速文件。旗帜根据节点名称识别，真实出口以「连接诊断」为准。
 
@@ -125,7 +150,7 @@ ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@server
 | 每条通道可单独设置 | 默认值 | 范围 |
 | --- | --- | --- |
 | 自动优选 | 开启 | 开关 |
-| 自动延迟检测周期 | 3 分钟 | 1～60 分钟 |
+| 整组延迟检测周期 | 3 分钟 | 1～60 分钟 |
 | 智能优选周期 | 5 分钟 | 1～60 分钟 |
 | 故障重试间隔 | 10 秒 | 5～60 秒 |
 | 节点切换冷却 | 3 分钟 | 0～30 分钟 |
@@ -140,6 +165,10 @@ ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@server
 </details>
 
 ## 常见问题
+
+**系统代理已在外部关闭或指向其他地址怎么办？**
+
+桌面版会在刷新状态时核对系统设置。若需要 Proxy Box 再次接管，在「总览」点击「重新启用」。要保留外部设置并关闭 Proxy Box 的接管偏好，点击「取消接管」。无法读取系统设置时会提示待核实。服务器版不接管桌面系统代理。
 
 **改了规则，为什么看不到应用流量？**
 
@@ -171,6 +200,8 @@ ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@server
 | --- | --- |
 | 启动参数、桌面和服务器模式 | [main.go](main.go) → [internal/app/run.go](internal/app/run.go) |
 | 本机 API、事件推送、访问控制 | [路由表](internal/app/http.go)、[事件](internal/app/events.go)、[会话与请求校验](internal/web/) |
+| 通道检测、选线及历史 | [检测调度](internal/app/nodes_selection.go)、[候选复测](internal/mihomo/smart.go)、[历史接口](internal/app/selection_history.go) |
+| 分流推演、连接采样和诊断 | [规则匹配](internal/core/route_preview.go)、[模拟接口](internal/app/api_route_preview.go)、[采样与统计](ui/features/monitor/page.js)、[诊断接口](internal/app/api_diagnostics.go) |
 | 内核运行、配置与分流 | [运行时](internal/app/runtime.go)、[配置存储](internal/configstore/)、[mihomo 配置生成](internal/core/) |
 | 页面及共享组件 | [页面入口](ui/index.html)、[功能目录](ui/features/)、[公共资源](ui/shared/) |
 
@@ -195,6 +226,8 @@ go test ./...
 go vet ./...
 node --test uitest/*.test.js
 ```
+
+如需运行真实内核回归测试，将环境变量 `PROXYBOX_SELECTION_BINARY` 和 `PROXYBOX_CHAIN_BINARY` 均设为本地可信 mihomo 可执行文件的绝对路径，再运行 `go test ./internal/app -run '^TestLive(Selection|RoutePreview)$' -count=1 -v`。测试使用临时配置和本机模拟节点，不开启系统代理或 TUN。
 
 ## 致谢与链接
 

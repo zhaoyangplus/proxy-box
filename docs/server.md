@@ -4,9 +4,11 @@
 
 ## 运行服务器版
 
-[下载 v3.0.4 服务器包并校验](https://github.com/zhaoyangplus/proxy-box/blob/v3.0.4/README.md#linux-服务器版)。请选择文件名以 `ProxyBox-server-linux-` 开头的压缩包。服务器版与桌面版共用 `SHA256SUMS.txt`，本版本的标签源码已包含服务器构建脚本。
+[下载 v3.0.5 服务器包并校验](https://github.com/zhaoyangplus/proxy-box/blob/v3.0.5/README.md#linux-服务器版)。请选择文件名以 `ProxyBox-server-linux-` 开头的压缩包。服务器版与桌面版共用 `SHA256SUMS.txt`，本版本的标签源码已包含服务器构建脚本。
 
 服务器版不需要桌面环境、GTK 或 WebKit。请用独立的普通用户运行。管理页面可管理服务器上的订阅、内核、节点、分流、智能选线、测速和实时连接。关闭浏览器后服务继续运行。
+
+在「实时连接」中可以查看默认规则和命中统计。连接样本与临时筛选只保存在当前浏览器页面，刷新或关闭页面后会清空。自动切换历史保存在服务器进程的内存中，重启服务后清空。桌面版的托盘空闲卸载机制不适用于服务器管理页面。
 
 解压对应架构的 `ProxyBox-server-linux-amd64.tar.gz` 或 `ProxyBox-server-linux-arm64.tar.gz`，进入解压目录，保留 `mihomo` 与 `ProxyBox-server` 在同一目录。
 
@@ -99,9 +101,11 @@ go run ./scripts/build-server.go amd64
 
 ## English
 
-[Download and verify the v3.0.4 server package](https://github.com/zhaoyangplus/proxy-box/blob/v3.0.4/README.en.md#linux-server). Choose an archive starting with `ProxyBox-server-linux-`. Server and desktop builds share one `SHA256SUMS.txt`. The tagged source includes the server build script.
+[Download and verify the v3.0.5 server package](https://github.com/zhaoyangplus/proxy-box/blob/v3.0.5/README.en.md#linux-server). Choose an archive starting with `ProxyBox-server-linux-`. Server and desktop builds share one `SHA256SUMS.txt`. The tagged source includes the server build script.
 
 Run the extracted `./ProxyBox-server` as a dedicated, unprivileged user. Keep the bundled `mihomo` beside it. No desktop libraries are needed. Builds that include the server feature also accept `--server`. Use `--web` for the local desktop browser workflow.
+
+Live connections shows default rule samples and rule hit counts. Reloading or closing the browser page clears its samples and temporary filters. Automatic switch history stays in the server process until you clear it or restart the service. The desktop tray idle timer does not apply to the browser dashboard.
 
 1. Read the generated password on the server with `cat ~/.proxy-box/server-password`. If you set `PROXYBOX_HOME`, use that directory instead. The server logs the path only.
 2. Run `ssh -N -L 127.0.0.1:8787:127.0.0.1:8787 user@server` on your computer. While connected, sign in at [http://127.0.0.1:8787](http://127.0.0.1:8787).

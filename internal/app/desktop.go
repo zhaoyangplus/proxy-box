@@ -85,9 +85,18 @@ func runDesktop(version string, webMode, restarted bool) {
 		showMessageBox("Proxy Box 启动失败", err.Error(), 0x10)
 		return
 	}
+	var trayMgr *tray.Manager
+	panel := &trayPanel{rt: rt}
 	hide := func() bool {
 		cfg, _ := configstore.LoadConfig()
-		return cfg.MinimizeToTray
+		if !cfg.MinimizeToTray || trayMgr == nil {
+			return false
+		}
+		if linux, ok := any(trayMgr).(interface{ Ready() bool }); ok && !linux.Ready() {
+			return false
+		}
+		panel.hide()
+		return true
 	}
 	app, err := desktop.New(desktop.WindowOptions{
 		Title:       appWindowTitle,
@@ -105,10 +114,17 @@ func runDesktop(version string, webMode, restarted bool) {
 		return
 	}
 	defer closeDesktop(app)
-	lock.SetActivate(func() { present(app) })
+	rt.panel = panel
+	panel.view = app
+	show := func(update bool) {
+		app.Dispatch(func() {
+			panel.restore(update)
+			app.Show()
+		})
+	}
+	lock.SetActivate(func() { show(false) })
 
 	var quitApp *quitSeq
-	var trayMgr *tray.Manager
 	trayMgr = tray.NewManager(func(menuID int, arg string) {
 		if trayMenuCommand(menuID) {
 			rt.handleTrayCommand(menuID, arg, trayMgr.NotifyBalloon)
@@ -116,7 +132,7 @@ func runDesktop(version string, webMode, restarted bool) {
 		}
 		switch menuID {
 		case tray.MenuShowWindow:
-			present(app)
+			show(false)
 		case tray.MenuLaunchAntigrav:
 			snap := detector.DetectAll()
 			if err := quickSyncAndLaunch("antigravity", false); err != nil {
@@ -141,12 +157,14 @@ func runDesktop(version string, webMode, restarted bool) {
 				trayMgr.NotifyBalloon("已还原默认配置", msg)
 			}
 		case tray.MenuCheckUpdate:
-			present(app)
-			hub.broadcast(sseEvent{Type: "open_update"})
+			show(true)
 		case tray.MenuQuit:
 			quitApp.run()
 		}
 	}, hide)
+	if win, ok := any(trayMgr).(interface{ SetOnShow(func()) }); ok {
+		win.SetOnShow(func() { panel.restore(false) })
+	}
 
 	trayMgr.SetMenu(func() []tray.MenuItem {
 		return buildTrayMenu(rt.cachedTrayState())
@@ -174,6 +192,7 @@ func runDesktop(version string, webMode, restarted bool) {
 		showMessageBox("Proxy Box 启动失败", "无法启动本地控制服务: "+err.Error(), 0x10)
 		return
 	}
+	panel.url = srvURL
 	go rt.bootCore()
 	trayMgr.Start(appWindowTitle)
 	defer trayMgr.Cleanup()
@@ -187,13 +206,6 @@ func runDesktop(version string, webMode, restarted bool) {
 	})
 	app.Navigate(srvURL)
 	_ = app.Run()
-}
-
-func present(app desktop.App) {
-	if app == nil {
-		return
-	}
-	app.Dispatch(func() { app.Show() })
 }
 
 func closeDesktop(app desktop.App) {

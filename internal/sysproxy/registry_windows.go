@@ -18,8 +18,8 @@ const internetSettingsPath = `Software\Microsoft\Windows\CurrentVersion\Internet
 // Tests build a Client with a memory registry and must not call either one.
 type windowsRegistry struct{}
 
-func withInternetSettings(fn func(registry.Key) error) error {
-	k, err := registry.OpenKey(registry.CURRENT_USER, internetSettingsPath, registry.QUERY_VALUE|registry.SET_VALUE)
+func withInternetSettings(access uint32, fn func(registry.Key) error) error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, internetSettingsPath, access)
 	if err != nil {
 		return err
 	}
@@ -32,7 +32,7 @@ func (windowsRegistry) GetString(name string) (string, bool, error) {
 		value  string
 		exists bool
 	)
-	err := withInternetSettings(func(k registry.Key) error {
+	err := withInternetSettings(registry.QUERY_VALUE, func(k registry.Key) error {
 		v, _, err := k.GetStringValue(name)
 		if errors.Is(err, registry.ErrNotExist) {
 			return nil
@@ -55,7 +55,7 @@ func (windowsRegistry) GetDWord(name string) (uint32, bool, error) {
 		value  uint32
 		exists bool
 	)
-	err := withInternetSettings(func(k registry.Key) error {
+	err := withInternetSettings(registry.QUERY_VALUE, func(k registry.Key) error {
 		v, _, err := k.GetIntegerValue(name)
 		if errors.Is(err, registry.ErrNotExist) {
 			return nil
@@ -77,7 +77,7 @@ func (windowsRegistry) GetDWord(name string) (uint32, bool, error) {
 }
 
 func (windowsRegistry) SetString(name, value string) error {
-	err := withInternetSettings(func(k registry.Key) error {
+	err := withInternetSettings(registry.SET_VALUE, func(k registry.Key) error {
 		return k.SetStringValue(name, value)
 	})
 	if err != nil {
@@ -87,7 +87,7 @@ func (windowsRegistry) SetString(name, value string) error {
 }
 
 func (windowsRegistry) SetDWord(name string, value uint32) error {
-	err := withInternetSettings(func(k registry.Key) error {
+	err := withInternetSettings(registry.SET_VALUE, func(k registry.Key) error {
 		return k.SetDWordValue(name, value)
 	})
 	if err != nil {
@@ -97,7 +97,7 @@ func (windowsRegistry) SetDWord(name string, value uint32) error {
 }
 
 func (windowsRegistry) DeleteValue(name string) error {
-	err := withInternetSettings(func(k registry.Key) error {
+	err := withInternetSettings(registry.SET_VALUE, func(k registry.Key) error {
 		err := k.DeleteValue(name)
 		if errors.Is(err, registry.ErrNotExist) {
 			return nil

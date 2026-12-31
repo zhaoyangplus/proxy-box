@@ -23,7 +23,7 @@
   var wasRunning = false;
 
   function shown() {
-    if (!root || root.isConnected === false) return false;
+    if (PB.state.hidden || !root || root.isConnected === false) return false;
     return !PB.current || PB.current() === "overview";
   }
 
@@ -64,6 +64,7 @@
     });
     var mode = modeOf();
     var runningMode = running && !hero.downloading;
+    var drift = !PB.server && running && (status.systemProxyStatus === "disabled" || status.systemProxyStatus === "other");
     return {
       server: PB.server,
       hero: hero,
@@ -76,8 +77,10 @@
         { v: "global", html: "全局代理" },
         { v: "direct", html: "全部直连" }
       ], mode, "full" + (runningMode ? "" : " is-disabled")),
-      sysSwitch: PB.server ? "" : PB.sw(!!status.systemProxyActive, 'id="ovSys" aria-label="系统代理"', !running || sysBusy),
-      sysSub: PB.server ? "代理端口仅供服务器本机使用" : O.sysSub(running, !!status.systemProxyActive, status.mixedPort),
+      health: running && mode !== "direct" ? status.channelHealth : null,
+      proxyDrift: drift,
+      sysSwitch: PB.server || drift ? "" : PB.sw(!!status.systemProxyActive, 'id="ovSys" aria-label="系统代理"', !running || sysBusy),
+      sysSub: PB.server ? "代理端口仅供服务器本机使用" : O.sysSub(running, !!status.systemProxyActive, status.mixedPort, status.systemProxyStatus),
       bypassSwitch: PB.sw(!!(status.settings && status.settings.bypassCN), 'id="ovBypass" aria-label="绕过中国大陆"', bypassBusy),
       geo: O.geoStatus(status, event),
       subs: subs,
@@ -101,6 +104,7 @@
       ai: model.ai,
       aiBusy: model.aiBusy,
       sys: model.sysSub,
+      sysSwitch: model.sysSwitch,
       bypass: model.bypassSwitch,
       geoKind: model.geo.kind,
       geoRetry: model.geo.retry,
@@ -120,10 +124,19 @@
       bar.style.width = O.cssPercent(model.hero.progress.percent);
     }
     if (geo) geo.textContent = model.geo.text || "";
+    if (model.health !== lastHealth) {
+      ["daily", "ai"].forEach(function (group) {
+        var metrics = root.querySelector("[data-ch=" + group + "] .ch-metrics");
+        if (metrics) metrics.innerHTML = O.metricsHTML(model[group], model.health);
+      });
+      lastHealth = model.health;
+    }
     var button = root.querySelector("#ovCore");
     if (button) button.disabled = !!model.hero.busy;
     return true;
   }
+
+  var lastHealth;
 
   function paint() {
     if (!shown()) return;
@@ -133,7 +146,12 @@
       if (patch(model)) return;
     }
     lastSig = sig;
+    lastHealth = model.health;
     root.innerHTML = O.pageHTML(model);
+    if (model.proxyDrift && sysBusy) {
+      root.querySelector("#ovRearm").disabled = true;
+      root.querySelector("#ovRelease").disabled = true;
+    }
     if (PB.paintTraffic) PB.paintTraffic();
     bind();
   }
@@ -178,6 +196,8 @@
       return optimize(target.closest("[data-pick]").getAttribute("data-pick"));
     }
     if (target.closest("#ovSys")) return toggleSys();
+    if (target.closest("#ovRearm")) return toggleSys(true);
+    if (target.closest("#ovRelease")) return toggleSys(false);
     if (target.closest("#ovBypass")) return toggleBypass();
     if (target.closest("#ovGeoRetry")) return retryGeo();
     var copy = target.closest("[data-copy-port]");
@@ -358,16 +378,49 @@
     });
   }
 
-  function toggleSys() {
+  function openHistory() {
+    PB.openSheet({
+      title: "自动切换历史",
+      sub: "本次运行最近 100 条，连续相同的失败会合并。",
+      icon: '<span class="sheet-ic">' + PB.ic("clock") + '</span>',
+      body: '<div id="ovRecords" aria-live="polite">正在读取…</div>',
+      onMount: function (card) {
+        var host = card.querySelector("#ovRecords");
+        var clear = card.querySelector('[data-ai="0"]');
+        clear.disabled = true;
+        PB.api("GET", "/api/nodes/history").then(function (items) {
+          host.innerHTML = O.historyHTML(items);
+          clear.disabled = !items.length;
+        }).catch(function () {
+          host.textContent = "读取切换历史失败，请稍后重试。";
+        });
+      },
+      actions: [
+        { label: "清空历史", kind: "plain danger", fn: function () {
+          PB.confirmSheet({
+            title: "清空自动切换历史？",
+            body: "将清空两个通道本次运行的记录，当前节点不变。",
+            danger: true,
+            okLabel: "清空",
+            onOk: function () { return PB.api("DELETE", "/api/nodes/history"); }
+          });
+          return false;
+        } },
+        { label: "完成", kind: "prominent" }
+      ]
+    });
+  }
+
+  function toggleSys(enable) {
     if (sysBusy) return;
     var status = core();
     if (!status.running) return;
-    var next = !status.systemProxyActive;
+    var next = enable === undefined ? !status.systemProxyActive : enable;
     sysBusy = true;
     lastSig = "";
     paint();
     PB.api("POST", "/api/sysproxy/set", { enable: next }).then(function () {
-      PB.toast(next ? "系统代理已开启" : "系统代理已关闭", next ? "ok" : "info");
+      PB.toast(next ? "系统代理已开启" : enable === false ? "已取消接管系统代理" : "系统代理已关闭", next ? "ok" : "info");
       if (typeof PB.refreshCore === "function") return PB.refreshCore();
     }).catch(function (err) {
       PB.toast((err && err.message) || "系统代理切换失败", "err");
@@ -436,11 +489,14 @@
         PB.topbar({
           title: "总览",
           sub: "",
-          actions: '<button type="button" class="btn" id="ovRefresh">' + PB.ic("refresh") + "刷新状态</button>",
+          actions: '<button type="button" class="btn cl" id="ovHistory" title="自动切换历史" aria-label="自动切换历史">' + PB.ic("clock") + '<span class="lbl">切换历史</span></button>' +
+            '<button type="button" class="btn" id="ovRefresh">' + PB.ic("refresh") + "刷新状态</button>",
           acc: ""
         });
       }
       var refresh = document.getElementById("ovRefresh");
+      var history = document.getElementById("ovHistory");
+      if (history) history.onclick = openHistory;
       if (refresh) refresh.onclick = function () {
         refresh.disabled = true;
         refresh.innerHTML = '<span class="spin xs" aria-hidden="true"></span>刷新中';
@@ -482,7 +538,7 @@
         paint();
       }
       if (msg.type === "latency" && shown()) loadNodes();
-      if (msg.type === "sync" || msg.type === "subs") queueOverview();
+      if (shown() && (msg.type === "sync" || msg.type === "subs")) queueOverview();
     }
   });
 

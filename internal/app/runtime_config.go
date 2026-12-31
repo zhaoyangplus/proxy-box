@@ -111,11 +111,15 @@ func (a *appRuntime) coreMode() string {
 }
 
 func (a *appRuntime) coreParams(settings configstore.CoreSettings) core.ConfigParams {
+	cfg, _ := configstore.LoadConfig()
+	return a.coreParamsFrom(settings, cfg)
+}
+
+func (a *appRuntime) coreParamsFrom(settings configstore.CoreSettings, cfg configstore.AppConfig) core.ConfigParams {
 	dir := ""
 	if a != nil {
 		dir = a.coreDir
 	}
-	cfg, _ := configstore.LoadConfig()
 	return core.ConfigParams{
 		MixedPort:       settings.MixedPort,
 		ControllerPort:  settings.ControllerPort,

@@ -6,9 +6,9 @@
 
 **Choose a route for each app and website on Windows, macOS and Linux.** Keep your browser on the daily channel, send your editor through a dedicated channel, or pin a single website to a particular node. Live connections show which rule and node handled each connection.
 
-[Download v3.0.4](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.4) · [Latest release](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux server](#linux-server) · [Quick start](#quick-start) · [FAQ](#faq) · [Report an issue](https://github.com/zhaoyangplus/proxy-box/issues)
+[Download v3.0.5](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.5) · [Latest release](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux server](#linux-server) · [Quick start](#quick-start) · [FAQ](#faq) · [Report an issue](https://github.com/zhaoyangplus/proxy-box/issues)
 
-**v3.0.4** lets you chain two to four nodes and optionally encrypt subscriptions and cached nodes. [Changes since v3.0.3 and upgrade advice](docs/release-notes.md#changes-since-v303)
+**v3.0.5** adds routing previews, conflict explanations, default rule samples and rule hit counts. Diagnostics now include local status and troubleshooting advice. This release also improves automatic selection, subscription refreshes and background resource use. [Changes since v3.0.4](docs/release-notes.md#changes-since-v304)
 
 ![Overview with two independent channels, live traffic and routing controls](docs/images/overview.png)
 
@@ -16,13 +16,13 @@
 
 ## Desktop installation
 
-Choose a **v3.0.4 archive** for your operating system and processor. All six archives include [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo). You can verify your download against [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/SHA256SUMS.txt).
+Choose a **v3.0.5 archive** for your operating system and processor. All six archives include [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo). You can verify your download against [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/SHA256SUMS.txt).
 
 | Platform | Intel / AMD | ARM |
 | --- | --- | --- |
-| Windows | [x64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-windows-amd64.zip) | [ARM64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-windows-arm64.zip) |
-| macOS | [Intel · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-darwin-amd64.zip) | [Apple Silicon · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-darwin-arm64.zip) |
-| Linux | [x86-64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-linux-amd64.tar.gz) | [ARM64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-linux-arm64.tar.gz) |
+| Windows | [x64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-windows-amd64.zip) | [ARM64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-windows-arm64.zip) |
+| macOS | [Intel · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-darwin-amd64.zip) | [Apple Silicon · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-darwin-arm64.zip) |
+| Linux | [x86-64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-linux-amd64.tar.gz) | [ARM64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-linux-arm64.tar.gz) |
 
 - **Windows** — Extract the entire archive and run the matching `ProxyBox-windows-*.exe`. The desktop window uses WebView2. Standalone EXE downloads on the release page omit the core and may need to fetch it on first use.
 - **macOS** — Extract `ProxyBox.app` and move it to Applications. The app is ad hoc signed and has no Apple notarization. If macOS blocks the first launch, verify the source and checksum before allowing the app in System Settings → Privacy & Security.
@@ -30,9 +30,9 @@ Choose a **v3.0.4 archive** for your operating system and processor. All six arc
 
 ## Linux server
 
-Use **Proxy Box Server** on a machine without a desktop. Both v3.0.4 server archives include mihomo. No compiler, GTK or WebKit is required.
+Use **Proxy Box Server** on a machine without a desktop. Both v3.0.5 server archives include mihomo. No compiler, GTK or WebKit is required.
 
-[Linux x86-64 (amd64)](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-server-linux-amd64.tar.gz) · [Linux ARM64](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/ProxyBox-server-linux-arm64.tar.gz) · [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/SHA256SUMS.txt)
+[Linux x86-64 (amd64)](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-server-linux-amd64.tar.gz) · [Linux ARM64](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-server-linux-arm64.tar.gz) · [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/SHA256SUMS.txt)
 
 **1. Extract and start on the server**
 
@@ -93,6 +93,12 @@ In **Routing (智能分流)**, match apps by process name or installation direct
 
 Custom rules apply in rule mode. Test changes with a new connection. Pins identify nodes by subscription and original node name. **Disabling a subscription, renaming a pinned node or filtering it out blocks matching connections.** Choose another node or reset the rule to restore access.
 
+### Preview a route
+
+Open 智能分流 → 模拟分流. Enter a domain, IP address or HTTP(S) URL and choose the daily or dedicated listener. You can add a process name or full executable path, or select an existing rule. The preview lists the matching rules in order and explains which policies conflict.
+
+The preview models a TCP connection without contacting the target or changing rules. It reads the current local selectors when the core is running and uses saved settings when stopped. A missing executable path, a GeoSite classification or an unresolved destination IP can make the result uncertain. Outside rule mode, the dedicated listener stays on the dedicated channel even in direct mode.
+
 ## Create a proxy chain
 
 1. Start the core and open **Nodes → New chain (代理节点 → 新建链路)**. Pick the entry and exit nodes. Use 添加中转 to add intermediate hops. Each chain needs two to four distinct nodes. The last hop determines your exit IP.
@@ -113,7 +119,25 @@ Click the chart in Overview or press `Ctrl+7` (`⌘7` on macOS). Inspect up to 6
 
 Only connections handled by the core appear here. The page samples about once a second while visible, so brief connections can be missed. The current window keeps up to 300 recently closed connections in memory. Pausing refresh, leaving the page or hiding the window interrupts sampling.
 
+The 默认规则 view groups `MATCH` and `FINAL` connections by destination, app, listener and channel. You can create a site rule even after a sampled connection closes. 命中统计 counts each sampled connection once per rule, rule value and channel. Open a group, then a sample, to compare the original result with a preview using current settings.
+
+These two views share the last 1,000 connection samples in the current window. Clearing them leaves the separate list of recently closed connections intact. Stopping the core clears the samples.
+
+### Background resource use
+
+The core still sends the full connections response. For the Overview chart, Proxy Box extracts traffic totals and the connection count without building individual connection details. Full status checks run less often and respond to events such as configuration changes, core state changes and reopening the window. Lightweight health checks reuse node metadata.
+
+On desktops that support hiding the window in the system tray, Proxy Box unloads the WebView page after about 30 seconds of idle time in the tray. The app and any running core keep working. Unsaved settings, open dialogs and pending page actions delay unloading. Reopening the window returns you to the last tab. Unloading clears the traffic chart, connection samples and temporary filters. Automatic switch history stays in the app process.
+
+### Diagnose a connection
+
+Press `Ctrl+5` (`⌘5` on macOS) to check the local listener, mode, selected node or chain, latest health check and TUN/DNS settings. With the core running, the page also shows live service checks and troubleshooting suggestions. The reported exit applies to the Cloudflare probe. Individual services may follow different rules. Changing channels or leaving the page cancels pending requests.
+
 ## Choose a node
+
+Overview shows the last check for each active node. Checks normally run every 15 seconds. A failure triggers another check after the configured retry interval. Two failures on the same node can trigger an early group scan. When a cached ranking suggests a switch, Proxy Box retests up to three alternatives and keeps the current choice if all fail. Direct mode and channels using a chain pause these checks and automatic selection.
+
+Open 总览 → 切换历史 to see when and why automatic selection switched nodes or found no replacement. The last 100 entries are held in memory across both channels. Repeated identical failures are grouped by channel. Clear the history manually or exit the process to discard it. Manual choices and changes internal to the core’s automatic groups are excluded.
 
 The daily channel favors throughput. The dedicated channel favors stability. Rankings use latency, success rate, jitter and speed tests from the last 30 minutes. Missing speed data receives a neutral score. Background selection never starts a download speed test. Flags are inferred from node names. Use Diagnostics to check the actual exit region.
 
@@ -125,7 +149,7 @@ The daily channel favors throughput. The dedicated channel favors stability. Ran
 | Setting | Default | Range |
 | --- | --- | --- |
 | Automatic selection | On | On / off |
-| Latency probe interval | 3 min | 1–60 min |
+| Group latency probe interval | 3 min | 1–60 min |
 | Ranking interval | 5 min | 1–60 min |
 | Failure retry interval | 10 s | 5–60 s |
 | Switch cooldown | 3 min | 0–30 min |
@@ -140,6 +164,10 @@ The daily channel favors throughput. The dedicated channel favors stability. Ran
 </details>
 
 ## FAQ
+
+**What if another app changes the system proxy?**
+
+On desktop, Overview checks the system proxy when refreshing status. If the proxy is off or points elsewhere, use 重新启用 to take control again or 取消接管 to keep the external setting and turn off Proxy Box’s preference. An unreadable setting is shown as unverified. The server does not manage the desktop proxy.
 
 **Why is an app missing after I added a rule?**
 
@@ -171,6 +199,8 @@ For advanced core settings, stop the core and edit `core.json` in the configurat
 | --- | --- |
 | CLI, desktop and server startup | [main.go](main.go) → [internal/app/run.go](internal/app/run.go) |
 | HTTP API, events and access control | [Routes](internal/app/http.go), [events](internal/app/events.go), [sessions and request checks](internal/web/) |
+| Channel health, selection and history | [Schedule](internal/app/nodes_selection.go), [retesting](internal/mihomo/smart.go), [history API](internal/app/selection_history.go) |
+| Routing previews, samples and diagnostics | [Matcher](internal/core/route_preview.go), [preview API](internal/app/api_route_preview.go), [connection samples](ui/features/monitor/page.js), [diagnostics](internal/app/api_diagnostics.go) |
 | Core lifecycle, configuration and routing | [Runtime](internal/app/runtime.go), [configuration store](internal/configstore/), [mihomo configuration](internal/core/) |
 | Pages and shared components | [Page entry point](ui/index.html), [features](ui/features/), [shared assets](ui/shared/) |
 
@@ -195,6 +225,8 @@ go test ./...
 go vet ./...
 node --test uitest/*.test.js
 ```
+
+For live core regression tests, set both `PROXYBOX_SELECTION_BINARY` and `PROXYBOX_CHAIN_BINARY` to the absolute path of a trusted local mihomo executable and run `go test ./internal/app -run '^TestLive(Selection|RoutePreview)$' -count=1 -v`. These tests use temporary settings and loopback test nodes with TUN and the system proxy disabled.
 
 ## Credits and links
 

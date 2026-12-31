@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"proxy-box/internal/clashscript"
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
 	"proxy-box/internal/detector"
@@ -60,6 +62,252 @@ func TestSelectionSettingsPersistence(t *testing.T) {
 	}
 }
 
+// The fake controller shares only atomic counters between test ticks and HTTP
+// handlers. A test can pause a single recheck while a manual request completes.
+type selectionController struct {
+	a, b               atomic.Int32
+	group, single, put atomic.Int32
+	useB, direct       atomic.Bool
+	beforeB            func()
+}
+
+func (c *selectionController) runtime(t *testing.T) *appRuntime {
+	t.Helper()
+	useTempConfig(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/proxies":
+			active := "A"
+			if c.useB.Load() {
+				active = "B"
+			}
+			if c.direct.Load() {
+				active = "DIRECT"
+			}
+			json.NewEncoder(w).Encode(map[string]any{"proxies": map[string]any{
+				"PROXY": map[string]any{"name": "PROXY", "type": "Selector", "now": active, "all": []string{"A", "B", "DIRECT"}},
+				"A":     map[string]string{"name": "A", "type": "Vless"},
+				"B":     map[string]string{"name": "B", "type": "Vless"},
+			}})
+		case r.URL.Path == "/group/PROXY/delay":
+			c.group.Add(1)
+			json.NewEncoder(w).Encode(map[string]int32{"A": c.a.Load(), "B": c.b.Load()})
+		case r.URL.Path == "/proxies/A/delay" || r.URL.Path == "/proxies/B/delay":
+			c.single.Add(1)
+			d := c.a.Load()
+			if r.URL.Path == "/proxies/B/delay" {
+				if c.beforeB != nil {
+					c.beforeB()
+				}
+				d = c.b.Load()
+			}
+			json.NewEncoder(w).Encode(map[string]int32{"delay": d})
+		case r.Method == http.MethodPut && r.URL.Path == "/proxies/PROXY":
+			var req struct{ Name string }
+			json.NewDecoder(r.Body).Decode(&req)
+			c.useB.Store(req.Name == "B")
+			c.put.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return &appRuntime{core: &fakeCore{running: true, mode: core.ModeRule, ports: core.Ports{Controller: mustPort(t, srv.URL)}},
+		detect: func() detector.SystemSnapshot {
+			return detector.SystemSnapshot{ActiveClient: detector.ProxyClientInfo{ID: "builtin", Running: true, ExternalController: srv.URL}}
+		}}
+}
+
+func TestSelectionRechecksBetweenDefaultGroupScans(t *testing.T) {
+	var c selectionController
+	rt := c.runtime(t)
+	var schedule selectionSchedule
+	tick := func(minute int, a, b int32) {
+		c.a.Store(a)
+		c.b.Store(b)
+		at := time.Unix(1000+int64(minute)*60, 0)
+		rt.runSelection(t.Context(), core.ProxyGroupName, &schedule, mustAppConfig(t), func() time.Time { return at })
+	}
+	tick(0, 30, 900)
+	tick(3, 900, 30)
+	tick(5, 900, 0) // B led the last scan but is now offline.
+	if c.group.Load() != 2 || c.single.Load() != 2 || c.put.Load() != 0 || c.useB.Load() {
+		t.Fatalf("group=%d single=%d writes=%d", c.group.Load(), c.single.Load(), c.put.Load())
+	}
+	history := rt.selectionLog.history
+	if len(history) != 1 || history[0].From != "A" || history[0].To != "" || !strings.Contains(history[0].Reason, "复测") {
+		t.Fatalf("failed recheck history: %+v", history)
+	}
+}
+
+func TestSelectionHeartbeatFailoverAndOfflineBackoff(t *testing.T) {
+	var c selectionController
+	c.a.Store(20)
+	c.b.Store(500)
+	rt := c.runtime(t)
+	var s selectionSchedule
+	tick := func(seconds int64) {
+		rt.runSelection(t.Context(), core.ProxyGroupName, &s, mustAppConfig(t), func() time.Time { return time.Unix(1000+seconds, 0) })
+	}
+	check := func(groups, singles, writes int32) {
+		t.Helper()
+		if c.group.Load() != groups || c.single.Load() != singles || c.put.Load() != writes {
+			t.Fatalf("group/single/writes=%d/%d/%d, want %d/%d/%d", c.group.Load(), c.single.Load(), c.put.Load(), groups, singles, writes)
+		}
+	}
+	tick(0)
+	tick(14)
+	check(1, 0, 0)
+	c.a.Store(0)
+	tick(15)
+	tick(24)
+	check(1, 1, 0)
+	if h := rt.channelHealthSnapshot(true)["daily"]; h.Node != "A" || h.DelayMs != 0 {
+		t.Fatal(h)
+	}
+	c.a.Store(15)
+	tick(25)
+	check(1, 2, 0) // recovered without a full scan
+	c.a.Store(0)
+	tick(40)
+	tick(50)
+	check(2, 4, 1)
+	if h := rt.channelHealthSnapshot(true)["daily"]; h.Node != "B" || h.DelayMs != 500 {
+		t.Fatal(h)
+	}
+	if list := rt.selectionLog.history; len(list) != 1 || list[0].From != "A" || list[0].To != "B" || !strings.Contains(list[0].Reason, "连续") {
+		t.Fatal(list)
+	}
+	c.b.Store(0)
+	tick(65)
+	tick(75)
+	check(3, 6, 1)
+	if list := rt.selectionLog.history; len(list) != 2 || list[0].From != "B" || list[0].To != "" || !strings.Contains(list[0].Reason, "保留") {
+		t.Fatal(list)
+	}
+	for i := int64(76); i < 135; i++ {
+		tick(i)
+	}
+	check(3, 11, 1)
+	c.a.Store(20)
+	tick(135)
+	check(4, 11, 2)
+}
+
+func TestSelectionInactiveAndProtectedRoutes(t *testing.T) {
+	var c selectionController
+	rt := c.runtime(t)
+	var s selectionSchedule
+	cfg := mustAppConfig(t)
+	cfg.SetManualNode(true, "A")
+	tick := func(seconds int64) {
+		rt.runSelection(t.Context(), core.ProxyGroupName, &s, cfg, func() time.Time { return time.Unix(1000+seconds, 0) })
+	}
+	c.direct.Store(true)
+	tick(0)
+	if c.group.Load()+c.single.Load() != 0 || len(rt.channelHealthSnapshot(true)) != 0 {
+		t.Fatal("DIRECT must not be measured")
+	}
+	c.direct.Store(false)
+	c.b.Store(25)
+	tick(15)
+	tick(25)
+	if c.group.Load() != 1 || c.single.Load() != 1 || c.put.Load() != 0 || rt.channelHealthSnapshot(true)["daily"].Node != "A" {
+		t.Fatal("manual route must be monitored without switching")
+	}
+	rt.core.(*fakeCore).mode = core.ModeDirect
+	tick(40)
+	rt.core.(*fakeCore).mode = core.ModeRule
+	cfg.ProxyChains = []clashscript.Chain{{ID: "chain"}}
+	cfg.SetManualNode(true, clashscript.ChainPrefix+"chain")
+	tick(60)
+	if c.group.Load() != 1 || c.single.Load() != 1 || len(rt.channelHealthSnapshot(true)) != 0 || len(rt.selectionLog.history) != 0 {
+		t.Fatal("direct mode or chain triggered a probe or kept stale health")
+	}
+}
+
+func TestSelectionNewCurrentGetsHeartbeatBeforeCachedPick(t *testing.T) {
+	var c selectionController
+	c.a.Store(20)
+	c.b.Store(60)
+	c.useB.Store(true)
+	rt := c.runtime(t)
+	cfg := mustAppConfig(t)
+	cfg.DailyRouting.RespectManual = false
+	cfg.SetManualNode(true, "B")
+	if err := configstore.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	rt.dailyPicker.lastSwitch = now
+	// B was absent from the previous healthy set. A manual switch just
+	// before the scheduled pick must still benefit from the cooldown.
+	s := selectionSchedule{probed: now, checked: now, delays: map[string]int{"A": 20}}
+	rt.runSelection(t.Context(), core.ProxyGroupName, &s, cfg, func() time.Time { return now })
+	if c.put.Load() != 0 || c.group.Load() != 0 || c.single.Load() != 1 || s.delays["B"] != 60 {
+		t.Fatalf("new selection ignored: writes=%d samples=%v", c.put.Load(), s.delays)
+	}
+}
+
+func TestSelectionStaleRecheckCannotReplaceNewerRequest(t *testing.T) {
+	for _, change := range []string{"manual", "epoch", "url"} {
+		t.Run(change, func(t *testing.T) {
+			started, release := make(chan struct{}), make(chan struct{})
+			c := selectionController{beforeB: func() { close(started); <-release }}
+			c.b.Store(10)
+			rt := c.runtime(t)
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			now := time.Now()
+			s := selectionSchedule{checked: now, probed: now, delays: map[string]int{"A": 500, "B": 20}}
+			cfg := mustAppConfig(t)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				rt.runSelection(t.Context(), core.ProxyGroupName, &s, cfg, func() time.Time { return now })
+			}()
+			select {
+			case <-started:
+			case <-time.After(2 * time.Second):
+				t.Fatal("candidate recheck not started")
+			}
+			var writes int32
+			switch change {
+			case "manual":
+				manual := make(chan error, 1)
+				go func() {
+					_, _, _, err := rt.selectRequestedNode("builtin", core.ProxyGroupName, "A")
+					manual <- err
+				}()
+				select {
+				case err := <-manual:
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatal("manual selection blocked behind candidate probe")
+				}
+				writes = 1
+			case "epoch":
+				rt.routingEpoch.Add(1)
+			case "url":
+				if err := configstore.UpdateConfig(func(c *configstore.AppConfig) error {
+					c.DelayTestURL = "https://changed.invalid/check"
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			unblock()
+			<-done
+			if c.put.Load() != writes || c.useB.Load() || len(rt.selectionLog.history) != 0 {
+				t.Fatalf("stale result committed after %s change", change)
+			}
+		})
+	}
+}
+
 func TestIndependentSelectionSchedules(t *testing.T) {
 	useTempConfig(t)
 	const daily = core.ProxyGroupName
@@ -87,6 +335,13 @@ func TestIndependentSelectionSchedules(t *testing.T) {
 				delete(results, "Fast")
 			}
 			json.NewEncoder(w).Encode(results)
+		case strings.HasSuffix(r.URL.Path, "/delay"):
+			name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/proxies/"), "/delay")
+			delay := map[string]int{"Slow": 900, "Fast": 30}[name]
+			if failDaily && name == "Fast" {
+				delay = 0
+			}
+			json.NewEncoder(w).Encode(map[string]int{"delay": delay})
 		case r.Method == "PUT":
 			group := strings.TrimPrefix(r.URL.Path, "/proxies/")
 			var req struct{ Name string }
@@ -157,6 +412,9 @@ func TestIndependentSelectionSchedules(t *testing.T) {
 	tick(200)
 	tick(260)
 	check(6, 2, 3, 2) // Manual choices on both channels remain untouched.
+	mu.Lock()
+	failDaily = false // Fast must also pass the dedicated channel's live recheck.
+	mu.Unlock()
 	save(`{"aiRouting":{"respectManual":false,"cooldownMinutes":0,"minGain":0}}`)
 	tick(261)
 	check(6, 2, 3, 3)
@@ -164,4 +422,23 @@ func TestIndependentSelectionSchedules(t *testing.T) {
 	if cfg.DailyManualNode != "Fast" || cfg.NodeSelectionMode != "auto" {
 		t.Fatal("channel locks not isolated")
 	}
+
+	// Both automatic workers can finish a scan on the same tick. Serializing
+	// the two writes must not drop a result or repeat either group scan.
+	cfg.SetManualNode(true, "")
+	cfg.DailyRouting.CooldownMinutes = 0
+	if err := configstore.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	active[daily], active[ai] = "Slow", "Slow"
+	mu.Unlock()
+	var workers sync.WaitGroup
+	for _, group := range []string{daily, ai} {
+		workers.Go(func() {
+			rt.runSelection(t.Context(), group, &selectionSchedule{}, cfg, time.Now)
+		})
+	}
+	workers.Wait()
+	check(7, 3, 4, 4)
 }

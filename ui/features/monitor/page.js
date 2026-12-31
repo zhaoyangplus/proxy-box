@@ -67,10 +67,101 @@
     });
   }
 
-  if (typeof module !== "undefined" && module.exports) module.exports = { sample, channel, mergeClosed, aggregate };
+  var archiveLimit = 1000;
+
+  // Only the latest full sample tells us that a connection has ended. Keep
+  // identities across pauses, tab changes and failed requests, never on disk.
+  function newArchive() {
+    return { records: new Map(), ignored: new Set() };
+  }
+
+  function capture(archive, active, at) {
+    var next = newArchive();
+    // Active rows arrive newest-first. Prefer them to older closed records.
+    for (var c of active) {
+      if (next.records.size + next.ignored.size >= archiveLimit) break;
+      if (!c.id) continue;
+      var key = JSON.stringify([c.id, c.start || ""]);
+      if (archive.ignored.has(key)) next.ignored.add(key);
+      else next.records.set(key, Object.assign({}, c, { seenAt: at }));
+    }
+    for (var [id, row] of archive.records) {
+      if (next.records.size >= archiveLimit) break;
+      if (!next.records.has(id)) next.records.set(id, row.closed ? row : Object.assign({}, row, { closed: at }));
+    }
+    return next;
+  }
+
+  function clearArchive(archive) {
+    // Keep only the identities of ongoing connections until they disappear.
+    archive.records.forEach(function (c, id) {
+      if (!c.closed) archive.ignored.add(id);
+    });
+    archive.records.clear();
+  }
+
+  function ruleName(c) {
+    return (c.rule || "").trim().toUpperCase();
+  }
+
+  function defaultRule(c) {
+    return /^(MATCH|FINAL)$/.test(ruleName(c));
+  }
+
+  function groupKey(c, defaults) {
+    return JSON.stringify(
+      defaults
+        ? [channel(c), c.inbound || "", (c.host || "").toLowerCase(), c.port || "", c.process || ""]
+        : [channel(c), ruleName(c), c.ruleId || c.rulePayload || ""]
+    );
+  }
+
+  function groupSamples(list, defaults) {
+    var groups = new Map();
+    list.forEach(function (c) {
+      if (defaults && !defaultRule(c)) return;
+      var key = groupKey(c, defaults);
+      if (!groups.has(key)) groups.set(key, { key: key, latest: c, count: 0, active: 0 });
+      var g = groups.get(key);
+      g.count++;
+      if (!c.closed) g.active++;
+      if (c.seenAt > g.latest.seenAt) g.latest = c;
+    });
+    return Array.from(groups.values()).sort(function (a, b) {
+      if (!defaults && a.count !== b.count) return b.count - a.count;
+      return b.latest.seenAt - a.latest.seenAt || b.count - a.count;
+    });
+  }
+
+  function targetKind(host) {
+    if (!host || typeof host !== "string") return "";
+    if (host.includes(":")) {
+      if (!/^[a-f0-9:.]+$/i.test(host)) return "";
+      try {
+        return new URL("http://[" + host + "]/").hostname ? "ip" : "";
+      } catch (_) {
+        return "";
+      }
+    }
+    if (/^[0-9.]+$/.test(host)) {
+      var octets = host.split(".");
+      return octets.length === 4 && octets.every(function (v) {
+        return /^(0|[1-9]\d{0,2})$/.test(v) && Number(v) <= 255;
+      }) ? "ip" : "";
+    }
+    var domain = host.toLowerCase().replace(/\.$/, "");
+    if (domain === "localhost") return "local";
+    return domain.length <= 253 && domain.includes(".") && domain.split(".").every(function (v) {
+      return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(v);
+    }) ? "site" : "";
+  }
+
+  if (typeof module !== "undefined" && module.exports)
+    module.exports = { sample, channel, mergeClosed, aggregate, newArchive, capture, clearArchive, groupSamples, targetKind };
   if (typeof PB === "undefined") return;
   var esc = PB.esc,
-    bytes = PB.fmt.bytes;
+    bytes = PB.fmt.bytes,
+    clock = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
   var points = [],
     last,
     problem = "",
@@ -79,6 +170,8 @@
     key = "";
   var rows = [],
     recent = [],
+    archive = newArchive(),
+    drill = null,
     paused = false,
     view = "live",
     query = "",
@@ -154,49 +247,102 @@
   PB.paintTraffic = paintTraffic;
 
   function target(c) {
-    return (c.host || "未知目标") + (c.port ? ":" + c.port : "");
+    var host = c.host || "未知目标";
+    return c.port ? (host.includes(":") ? "[" + host + "]" : host) + ":" + c.port : host;
   }
   function label(c) {
-    return [c.rule, c.rulePayload].filter(Boolean).join(" · ") || c.inbound || "未返回规则";
+    var name = defaultRule(c) ? ruleName(c) : (c.rule || "").trim();
+    return [name || "未知规则", c.rulePayload].filter(Boolean).join(" · ");
   }
   function route(c) {
     return channel(c) + " · " + (c.chainName || (c.chains || [])[0] || "未知节点");
   }
+  function inbound(c) {
+    return c.inbound === "proxybox-ai-dedicated" ? "专属入口" : c.inbound || "未知入口";
+  }
+  function seenTime(c) {
+    return clock.format(c.seenAt);
+  }
+  function groupTitle(c, defaults) {
+    return defaults ? target(c) : label(c);
+  }
+  function groupRow(g, i, defaults) {
+    var c = g.latest,
+      title = groupTitle(c, defaults),
+      app = c.process || "未知应用",
+      via = channel(c) + " · " + (defaults ? inbound(c) : target(c)),
+      desc = defaults ? app + " · " + ruleName(c) : app,
+      site = defaults && targetKind(c.host) === "site";
+    return (
+      '<div class="conn-group"><button type="button" class="conn-row" data-row="' + i + '" data-cid="' + esc(g.key) + '">' +
+      '<span><strong class="ellipsis" title="' + esc(title) + '">' + esc(title) + '</strong><small class="ellipsis">' +
+      esc(desc) + '</small></span><span><strong class="ellipsis">' + esc(via) +
+      '</strong><small class="ellipsis">最近 ' + esc(seenTime(c)) + '</small></span>' +
+      '<span class="byte-pair"><strong>' + g.count + ' 次</strong><small>' + g.active + ' 活跃 · ' +
+      (g.count - g.active) + ' 已结束</small></span>' + PB.ic("chev-right") + "</button>" +
+      (site ? '<button type="button" class="btn sm" data-site="' + i + '" data-cid="site' + esc(g.key) + '" aria-label="为 ' +
+        esc(c.host) + ' 添加网站规则">添加规则</button>' : "") + "</div>"
+    );
+  }
+
+  var viewNotes = {
+    live: "点击连接查看命中规则与代理链。未被内核接管的流量不会显示。",
+    apps: "按应用汇总当前活跃连接的累计流量。无法识别进程时归为未知应用。",
+    recent: "仅记录本页采样到的已结束连接，最多 300 条。极短连接可能未被采样。",
+    defaults: "只收录 MATCH 和 FINAL，按目标、应用、入口与通道分组。",
+    hits: "按规则、规则值与通道分组，每条连接只计一次。点击查看样本。"
+  };
+  var emptyNotes = {
+    recent: "暂无已结束的连接",
+    defaults: "暂未采样到命中默认规则的连接",
+    hits: "暂无连接样本"
+  };
+
   function showRows() {
     if (PB.current() !== "monitor" || !root) return;
     var host = root.querySelector("#connectionRows");
     var needle = query.toLowerCase().trim();
-    var list = (view === "recent" ? recent : rows).filter(function (c) {
+    var defaults = view === "defaults",
+      archived = defaults || view === "hits",
+      grouped = archived && !drill,
+      apps = view === "apps";
+    var source = archived ? Array.from(archive.records.values()) : view === "recent" ? recent : rows;
+    var list = source.filter(function (c) {
       return (
+        (!drill || ((!defaults || defaultRule(c)) && groupKey(c, defaults) === drill.key)) &&
         (!scope || channel(c) === scope) &&
         (!needle ||
-          [c.process || "未知应用", target(c), label(c), route(c), c.network].join(" ").toLowerCase().includes(needle))
+          [c.process || "未知应用", target(c), label(c), route(c), c.network, inbound(c), c.inbound]
+            .join(" ").toLowerCase().includes(needle))
       );
     });
-    var apps = view === "apps";
-    visibleRows = apps ? aggregate(list) : list;
-    root.querySelector("#resultCount").textContent = visibleRows.length + (apps ? " 个应用" : " 条连接");
-    root.querySelector("#clearHistory").hidden = view !== "recent";
-    root.querySelector("#liveNote").textContent =
-      view === "recent"
-        ? "仅记录本页采样到的已结束连接，最多 300 条。极短连接可能未被采样。"
-        : apps
-          ? "按应用汇总当前活跃连接的累计流量。无法识别进程时归为未知应用。"
-          : "点击连接查看命中规则与代理链。未被内核接管的流量不会显示。";
+    visibleRows = grouped ? groupSamples(list, defaults) : apps ? aggregate(list) : list;
+    var unit = grouped ? " 组" : apps ? " 个应用" : archived ? " 条样本" : " 条连接";
+    root.querySelector("#resultCount").textContent = visibleRows.length + unit;
+    var clear = root.querySelector("#clearHistory");
+    clear.hidden = view !== "recent" && !grouped;
+    clear.disabled = archived ? !archive.records.size : !recent.length;
+    clear.textContent = archived ? "清空全部采样" : "清空记录";
+    clear.title = archived ? "清空默认规则与命中统计，保留已结束列表" : "仅清空已结束列表";
+    root.querySelector("#connDrill").hidden = !drill;
+    root.querySelector("#connGroup").textContent = drill ? drill.title : "";
+    var note = drill ? "点击样本查看连接详情。" : viewNotes[view];
+    if (archived) note += "仅统计本窗口最近 " + archiveLimit + " 条连接样本，短连接可能漏采。";
+    root.querySelector("#liveNote").textContent = note;
     if (!visibleRows.length) {
-      host.innerHTML =
-        '<div class="live-empty">' +
-        esc(needle || scope ? "没有匹配的结果" : view === "recent" ? "暂无已结束的连接" : "暂无活跃连接") +
-        "</div>";
+      var empty = drill ? "此组样本已移出记录" : emptyNotes[view] || "暂无活跃连接";
+      host.innerHTML = '<div class="live-empty">' + esc(needle || scope ? "没有匹配的结果" : empty) + "</div>";
       return;
     }
     var focus = document.activeElement && document.activeElement.dataset.cid;
     var html = visibleRows
       .slice(0, limit)
       .map(function (c, i) {
+        if (grouped) return groupRow(c, i, defaults);
         var name = apps ? c.name : c.process || "未知应用";
         var title = apps ? name : target(c);
         var desc = apps ? c.count + " 条连接" : name + " · " + (c.network || "").toUpperCase();
+        if (drill) desc = (c.closed ? "已结束" : "活跃") + " · " + seenTime(c) + " · " + name;
         var via = apps
           ? esc(Array.from(c.routes).join(" / "))
           : esc(channel(c)) + " · " + PB.nodeLabel(c.chainName || (c.chains || [])[0] || "未知节点");
@@ -248,9 +394,23 @@
       ["开始时间", c.start && new Date(c.start).toLocaleString()],
       ["下载 / 上传", bytes(c.download) + " / " + bytes(c.upload)]
     ];
+    if (c.seenAt) info.push(["最近采样", new Date(c.seenAt).toLocaleString()]);
     if (c.closed) info.push(["发现已结束", new Date(c.closed).toLocaleString()]);
     var actions = [{ label: "关闭" }];
-    if (c.host && /^[a-z0-9.-]+\.[a-z][a-z0-9-]+$/i.test(c.host))
+    var kind = targetKind(c.host);
+    if (kind && typeof PB.openRoutePreview === "function")
+      actions.push({
+        label: "模拟分流",
+        fn: function () {
+          PB.openRoutePreview({
+            target: c.host,
+            process: c.process || "",
+            channel: c.inbound === "proxybox-ai-dedicated" ? "ai" : "daily"
+          });
+          return false;
+        }
+      });
+    if (kind === "site")
       actions.push({
         label: "添加网站规则",
         kind: "prominent",
@@ -277,7 +437,7 @@
   function sync() {
     var running = PB.state.core && PB.state.core.running;
     var next =
-      !running || document.hidden
+      !running || document.hidden || PB.state.hidden
         ? ""
         : PB.current() === "overview"
           ? "summary"
@@ -287,6 +447,8 @@
     if (!running) {
       rows = [];
       recent = [];
+      archive = newArchive();
+      drill = null;
       points = [];
       last = null;
       problem = "";
@@ -327,10 +489,12 @@
           problem = "";
           if (next === "full") {
             if (!Array.isArray(data.connections)) throw new Error("未收到连接列表");
-            recent = mergeClosed(recent, rows, data.connections, Date.now());
+            var capturedAt = Date.now();
+            recent = mergeClosed(recent, rows, data.connections, capturedAt);
             rows = data.connections.slice().sort(function (a, b) {
               return String(b.start).localeCompare(String(a.start));
             });
+            archive = capture(archive, rows, capturedAt);
             showRows();
           }
           paintTraffic();
@@ -354,10 +518,12 @@
   PB.on("navigate", sync);
   document.addEventListener("visibilitychange", sync);
   PB.registerTab("monitor", {
+    onVisibility: sync,
     enter: function (el) {
       root = el;
       paused = false;
       view = "live";
+      drill = null;
       query = "";
       scope = "";
       limit = 80;
@@ -372,21 +538,25 @@
           [
             { v: "live", html: "活跃" },
             { v: "apps", html: "按应用" },
-            { v: "recent", html: "已结束" }
+            { v: "recent", html: "已结束" },
+            { v: "defaults", html: "默认规则" },
+            { v: "hits", html: "命中统计" }
           ],
           "live",
           "sm"
         ) +
         '<label class="search">' +
         PB.ic("search") +
-        '<input class="field" type="search" data-search aria-label="搜索连接" placeholder="搜索应用、域名、规则或节点"></label>' +
+        '<input class="field" type="search" data-search aria-label="搜索连接" placeholder="搜索应用、目标、入口、规则或节点"></label>' +
         PB.choiceHTML("connScope", "筛选通道", scopes, scope) +
         '<span id="resultCount" class="count"></span></div><div class="conn-note"><span class="caption" id="liveNote"></span><button class="btn sm" id="clearHistory" hidden>清空记录</button></div>' +
-        '<section class="list" id="connectionRows"></section></div>';
+        '<div id="connDrill" hidden><button type="button" class="btn sm" id="connBack">返回汇总</button>' +
+        '<strong id="connGroup" class="ellipsis"></strong></div><section class="list" id="connectionRows"></section></div>';
       var search = root.querySelector("input"),
         pause = document.getElementById("pauseMonitor");
       PB.mountSeg(root.querySelector("#connView"), function (v) {
         view = v;
+        drill = null;
         limit = 80;
         showRows();
       });
@@ -397,6 +567,7 @@
       };
       PB.mountChoice(root.querySelector("#connScope"), "筛选通道", scopes, function (value) {
         scope = value;
+        drill = null;
         limit = 80;
         showRows();
       });
@@ -407,7 +578,15 @@
       };
       root.onclick = function (e) {
         if (e.target.closest("#clearHistory")) {
-          recent = [];
+          if (view === "recent") recent = [];
+          else clearArchive(archive);
+          limit = 80;
+          showRows();
+          return;
+        }
+        if (e.target.closest("#connBack")) {
+          drill = null;
+          limit = 80;
           showRows();
           return;
         }
@@ -416,10 +595,21 @@
           showRows();
           return;
         }
+        var siteButton = e.target.closest("[data-site]");
+        if (siteButton) {
+          var g = visibleRows[Number(siteButton.dataset.site)];
+          if (g && g.latest && targetKind(g.latest.host) === "site") PB.policy.editSite(null, g.latest.host);
+          return;
+        }
         var button = e.target.closest("[data-row]");
         if (!button) return;
         var c = visibleRows[Number(button.dataset.row)];
-        if (view === "apps") {
+        if (!c) return;
+        if (!drill && (view === "defaults" || view === "hits")) {
+          drill = { key: c.key, title: groupTitle(c.latest, view === "defaults") + " · " + channel(c.latest) };
+          limit = 80;
+          showRows();
+        } else if (view === "apps") {
           view = "live";
           PB.segSet(root.querySelector("#connView"), "live");
           search.value = query = c.name;
@@ -434,6 +624,7 @@
     leave: function () {
       paused = false;
       root = null;
+      drill = null;
       rows = [];
       visibleRows = [];
     }

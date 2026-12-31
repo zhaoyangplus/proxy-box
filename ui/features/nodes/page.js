@@ -642,7 +642,7 @@
   }
 
   function watchSpeed(polling) {
-    if (!polling) {
+    if (!polling || PB.state.hidden) {
       if (speedTimer) clearInterval(speedTimer);
       speedTimer = 0;
       return;
@@ -704,6 +704,7 @@
   }
 
   function loadNodes() {
+    if (PB.state.hidden) return Promise.resolve();
     var ch = channel();
     var ticket = ++loadGen[ch];
     var started = Date.now();
@@ -1311,6 +1312,13 @@
       };
 
   var tab = {
+    keepAlive: function () {
+      return !!(delayJob.daily || delayJob.ai);
+    },
+    onVisibility: function (visible) {
+      if (!visible) watchSpeed(false);
+      else if (active || speed.running) pullSpeed();
+    },
     enter: function (root) {
       active = true;
       useChannel(channel());

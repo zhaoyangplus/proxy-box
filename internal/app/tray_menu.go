@@ -14,6 +14,7 @@ import (
 	"proxy-box/internal/clashscript"
 	"proxy-box/internal/configstore"
 	"proxy-box/internal/core"
+	"proxy-box/internal/sysproxy"
 	"proxy-box/internal/tray"
 )
 
@@ -41,6 +42,7 @@ type TrayNode struct {
 // Nodes are shown only when the core is running, the list loaded, and it has 1 to 30 entries.
 type TrayMenuState struct {
 	SystemProxyActive bool
+	SystemProxyStatus sysproxy.Status
 	Mode              string
 	CoreRunning       bool
 	NodesLoaded       bool
@@ -49,12 +51,19 @@ type TrayMenuState struct {
 
 func buildTrayMenu(state TrayMenuState) []tray.MenuItem {
 	sysArg := "1"
+	label := "系统代理"
 	if state.SystemProxyActive {
 		sysArg = "0"
 	}
+	switch state.SystemProxyStatus {
+	case sysproxy.Disabled, sysproxy.Other:
+		label = "系统代理（重新启用）"
+	case sysproxy.Unknown:
+		label = "系统代理（状态未知）"
+	}
 	items := []tray.MenuItem{{
 		ID:      tray.MenuSysProxy,
-		Label:   "系统代理",
+		Label:   label,
 		Arg:     sysArg,
 		Checked: state.SystemProxyActive,
 	}}
@@ -154,8 +163,10 @@ func (a *appRuntime) loadTrayMenuState() TrayMenuState {
 	if strings.TrimSpace(st.Mode) != "" {
 		mode = strings.TrimSpace(st.Mode)
 	}
+	proxyActive, proxyStatus := a.systemProxyView(st, settings)
 	state := TrayMenuState{
-		SystemProxyActive: st.Running && a.proxyActive.Load(),
+		SystemProxyActive: proxyActive,
+		SystemProxyStatus: proxyStatus,
 		Mode:              mode,
 		CoreRunning:       st.Running,
 	}
@@ -256,7 +267,10 @@ func nodesFromProxies(proxiesBody, providersBody []byte) ([]TrayNode, error) {
 	if !ok {
 		return nil, fmt.Errorf("代理组 %s 不存在", core.ProxyGroupName)
 	}
-	nodes := make([]TrayNode, 0, len(grp.All))
+	// A 31st eligible node hides the submenu. Do not retain the whole
+	// subscription in the tray cache when it cannot be displayed.
+	const overflow = 31
+	nodes := make([]TrayNode, 0, min(len(grp.All), overflow))
 	for _, name := range grp.All {
 		item, found := doc.Proxies[name]
 		if !found {
@@ -269,6 +283,9 @@ func nodesFromProxies(proxiesBody, providersBody []byte) ([]TrayNode, error) {
 			}
 		}
 		nodes = append(nodes, TrayNode{Name: name, Selected: name == grp.Now})
+		if len(nodes) == overflow {
+			break
+		}
 	}
 	return nodes, nil
 }

@@ -8,9 +8,9 @@
 
   var GROUP = { daily: "PROXY", ai: "🤖 AI-IDE" };
   var MODE_TEXT = {
-    rule: "国内网站直连；已指定的专属应用与 AI 域名走专属通道；其余流量走日常代理。",
-    global: "除局域网外的常规流量走日常代理；已指定的专属应用仍固定走专属通道。",
-    direct: "所有流量直连，不经过任何代理节点。适合临时排查网络问题。"
+    rule: "自定义应用规则优先于网站规则。日常入口还会匹配内置规则，专属入口默认走专属通道。",
+    global: "日常入口使用全局策略组，专属入口仍走专属通道。应用和网站规则暂停生效。",
+    direct: "日常入口直连，专属入口仍走专属通道。应用和网站规则暂停生效。"
   };
   var MODE_LABEL = { rule: "规则分流", global: "全局代理", direct: "全部直连" };
   var APP_IDS = ["cursor", "antigravity", "claude_code", "codex"];
@@ -142,6 +142,7 @@
     var metric = via && resolved ? resolved : (selected || resolved);
     if (!metric && via) metric = findNode(list, via);
     base.name = displayNodeName((selected && selected.name) || selectedName || resolvedName || "未选择节点");
+    base.leaf = resolvedName || via || selectedName;
     base.via = via;
     base.delay = delayOf(metric);
     base.speedLabel = speedOf(metric);
@@ -243,8 +244,11 @@
     return { kind: "off", text: "关闭后国内流量也会经过代理", retry: false };
   }
 
-  function sysSub(running, active, port) {
+  function sysSub(running, active, port, status) {
     if (!running) return "内核停止时不可用";
+    if (status === "disabled") return "系统代理已在外部关闭";
+    if (status === "other") return "系统代理已指向其他地址";
+    if (status === "unknown") return "暂时无法核实系统代理设置";
     var n = Number(port);
     if (active && n > 0) return "已指向 127.0.0.1:" + n;
     if (active) return "已开启";
@@ -364,7 +368,34 @@
     return '<span class="metric none">未测速</span>';
   }
 
-  function tileHTML(tile, aiBusy) {
+  function metricsHTML(tile, health) {
+    if (!tile.running || tile.path) return "";
+    var sample = health && health[tile.group];
+    if (!sample || !tile.leaf || tile.leaf !== sample.node || !Number.isFinite(Date.parse(sample.checkedAt)))
+      return delayHTML(tile) + speedHTML(tile);
+    var at = new Date(sample.checkedAt);
+    var ok = sample.delayMs > 0;
+    var metric = ok ? delayHTML({ delay: delayOf(sample) })
+      : '<span class="metric d-bad"><i class="dot"></i>未连通</span>';
+    return metric + speedHTML(tile) + '<span class="ch-checked" title="' + esc(at.toLocaleString()) + '">' +
+      esc(at.toLocaleTimeString("zh-CN", { hour12: false })) + " 检测</span>";
+  }
+
+  function historyHTML(records) {
+    if (!records.length) return '<p class="caption">暂无自动切换记录。手动选点和常规检测不会记入历史。</p>';
+    return '<ol class="switch-history">' + records.map(function (entry) {
+      var at = new Date(entry.at);
+      var channel = entry.channel === "daily" ? "日常代理" : "专属通道";
+      var count = entry.count > 1 ? " · 连续 " + Number(entry.count) + " 次" : "";
+      var delay = entry.delayMs > 0 ? " · " + Number(entry.delayMs) + " ms" : "";
+      var detail = entry.to ? " → " + esc(entry.to) : '<span class="switch-miss">未切换</span>';
+      return '<li><div class="caption">' + channel + " · " + esc(at.toLocaleString("zh-CN", { hour12: false })) +
+        delay + count + '</div><strong>' + esc(entry.from || "未知节点") + detail + "</strong><div>" +
+        esc(entry.reason) + "</div></li>";
+    }).join("") + "</ol>";
+  }
+
+  function tileHTML(tile, aiBusy, health) {
     var ai = tile.group === "ai";
     var port = tile.port > 0 ? "127.0.0.1:" + tile.port : "";
     var copy = port ? '<button type="button" class="copy-port" data-copy-port="' + esc(port) + '" aria-label="复制' + esc(tile.title) + '地址" title="复制地址">' + ic("copy") + '</button>' : "";
@@ -384,7 +415,7 @@
       '<span>' + esc(port || "端口未就绪") + '</span>' + copy + '</div></div>' + optimize +
       '<button type="button" class="ch-go" data-go-ch="' + tile.group + '" aria-label="选择' + esc(tile.title) + '节点">' + ic("chev-right") + '</button></div>' +
       '<div class="ch-bottom">' + (tile.running
-        ? '<div class="ch-node">' + name + '</div><div class="ch-metrics">' + (tile.path ? "" : delayHTML(tile) + speedHTML(tile)) + '</div>'
+        ? '<div class="ch-node">' + name + '</div><div class="ch-metrics">' + metricsHTML(tile, health) + '</div>'
         : '<span class="caption">等待内核启动</span><span class="ch-link">查看节点</span>') + '</div></article>';
   }
 
@@ -425,11 +456,13 @@
       ic(hero.primary === "cancel" ? "x" : "power") + esc(buttonLabel(hero.primary, hero.busy)) + "</button>" + importBtn + "</div>" +
       (hero.running ? '<button class="live-preview" type="button" data-go="monitor" aria-label="查看实时连接"><span id="livePreview">正在读取流量…</span></button>' : "") +
       progress + error + "</section>" +
-      tileHTML(daily, model.aiBusy === "daily") + tileHTML(ai, model.aiBusy === "ai") +
+      tileHTML(daily, model.aiBusy === "daily", model.health) + tileHTML(ai, model.aiBusy === "ai", model.health) +
       '<section class="card mode-card"><div class="card-h"><h3 class="card-t">路由模式</h3><span class="caption">' + (hero.running ? "切换后立即生效" : "启动后可切换") + '</span></div>' +
       (model.modeHTML || "") + '<p class="caption mode-desc" id="ovModeDesc">' + esc(modeText(model.mode)) + "</p></section>" +
       '<section class="card tg"><div class="row has-ic"><span class="row-ic" style="--c:var(--blue)">' + ic("desktop") + "</span>" +
-      '<div class="row-main"><div class="row-title">' + (model.server ? "服务器代理" : "系统代理") + '</div><div class="row-sub" id="ovSysSub">' + esc(model.sysSub || "") + "</div></div>" +
+      '<div class="row-main"><div class="row-title">' + (model.server ? "服务器代理" : "系统代理") +
+      '</div><div class="row-sub' + (model.proxyDrift ? " proxy-drift" : "") + '" id="ovSysSub">' + esc(model.sysSub || "") + "</div>" +
+      (model.proxyDrift && !model.server ? '<div class="proxy-actions"><button class="btn sm tinted" id="ovRearm">重新启用</button><button class="btn sm plain" id="ovRelease">取消接管</button></div>' : "") + "</div>" +
       (model.sysSwitch || "") + "</div>" +
       '<div class="row has-ic"><span class="row-ic" style="--c:var(--orange)">' + ic("route") + "</span>" +
       '<div class="row-main"><div class="row-title">绕过中国大陆</div><div class="row-sub" id="ovGeoSub"><span data-field="geo">' + esc(geo.text || "") + "</span>" + retry + "</div></div>" +
@@ -449,6 +482,8 @@
     modeText: modeText,
     modeLabel: modeLabel,
     channelTile: channelTile,
+    metricsHTML: metricsHTML,
+    historyHTML: historyHTML,
     settleStart: settleStart,
     nextCorePhase: nextCorePhase,
     applyCorePhase: applyCorePhase,

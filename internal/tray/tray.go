@@ -168,6 +168,7 @@ type Manager struct {
 	hIcon       uintptr
 	onAction    func(menuID int, arg string)
 	shouldHide  func() bool
+	onShow      func()
 	onShutdown  func()
 	quitting    bool
 
@@ -283,6 +284,9 @@ func (m *Manager) AttachMainWindow(hwnd uintptr) {
 	m.origWndProc = orig
 }
 
+// SetOnShow also catches restoration via a second instance using ShowWindow.
+func (m *Manager) SetOnShow(fn func()) { m.onShow = fn }
+
 func (m *Manager) ShowMainWindow() {
 	if m.mainHwnd == 0 {
 		return
@@ -332,6 +336,18 @@ func callShutdown() {
 }
 
 func mainSubclassWndProc(hwnd uintptr, uMsg uint32, wParam, lParam uintptr) uintptr {
+	const wmShowWindow = 0x0018
+	const wmWindowPosChanged = 0x0047
+	if globalMgr != nil && globalMgr.onShow != nil && !globalMgr.quitting {
+		// SW_RESTORE need not issue WM_SHOWWINDOW on every Windows version.
+		if uMsg == wmShowWindow && wParam != 0 {
+			globalMgr.onShow()
+		} else if uMsg == wmWindowPosChanged {
+			if visible, _, _ := procIsWindowVisible.Call(hwnd); visible != 0 {
+				globalMgr.onShow()
+			}
+		}
+	}
 	if globalMgr != nil && uMsg == wmEndSession {
 		if wParam != 0 {
 			callShutdown()

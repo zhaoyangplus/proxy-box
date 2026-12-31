@@ -58,7 +58,7 @@
 
   function switchSection(value) {
     section = value;
-    PB.topbar({ actions: section === "sites" ? PB.policy.siteActions() : L.topbarHTML() });
+    PB.topbar({ actions: L.topbarHTML(section === "sites" ? PB.policy.siteActions() : "") });
     bindTop();
     show();
     if (section === "sites") loadSites();
@@ -433,11 +433,16 @@
     bar.onclick = function (event) {
       var node = event.target && event.target.closest ? event.target : null;
       if (!node || !node.closest) return;
-      if (node.closest("#siteAdd")) PB.policy.editSite(null,"",loadSites);
+      if (node.closest("#rtPreview")) PB.openRoutePreview();
+      else if (node.closest("#siteAdd")) PB.policy.editSite(null,"",loadSites);
       else if (node.closest("#rtRefresh")) { refreshApps(true); refreshTunState(); }
       else if (node.closest("#rtAdd")) addApp();
     };
   }
+
+  PB.openRoutePreview = function (seed) {
+    PB.policy.preview(seed || {}, appsList(), sites);
+  };
 
   PB.registerTab("tools", {
     enter: function (root) {
@@ -447,7 +452,7 @@
       if (document.visibilityState) {
         clearInterval(refreshTimer);
         refreshTimer = setInterval(function () {
-          if (PB.current() !== "tools" || section !== "apps" || document.hidden || tunBusy || saving) return;
+          if (PB.current() !== "tools" || section !== "apps" || document.hidden || PB.state.hidden || tunBusy || saving) return;
           if (rootEl.contains(document.activeElement) && document.activeElement.matches("input")) return;
           refreshApps(false);
           refreshTunState();

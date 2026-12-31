@@ -25,14 +25,22 @@
 #liveStats { background: radial-gradient(ellipse at right top, var(--blue-soft), transparent 65%),var(--panel); }
 .conn-bar, .conn-note, .policy-sections { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .conn-note { justify-content: space-between; margin-top: -8px; }
+.conn-note .caption { flex: 1 1 230px; line-height: 1.55; }
 .conn-bar .search { max-width: 420px; }
+#connView { max-width: 100%; overflow-x: auto; }
 #connScope { width: 118px; height: 38px; }
+#connDrill { display: flex; align-items: center; gap: 12px; min-width: 0; }
+#connGroup { font-size: 14px; }
+.conn-group { display: flex; align-items: center; }
+.conn-group .conn-row { min-width: 0; flex: 1; }
+.conn-group .byte-pair strong { color: var(--blue-text); }
+.conn-group .btn { margin-right: 22px; }
 .conn-row {
   width: 100%; display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr) minmax(106px,auto) 16px;
   border: 0; padding: 16px 22px; gap: 18px; align-items: center; text-align: left;
   background: none; cursor: pointer; content-visibility: auto; contain-intrinsic-height: auto 74px;
 }
-.conn-row + .conn-row, .pick-result + .pick-result { border-top: 1px solid var(--sep); }
+.conn-row + .conn-row, .conn-group + .conn-group, .pick-result + .pick-result { border-top: 1px solid var(--sep); }
 .conn-row:hover { background: var(--blue-soft); }
 .monitor .conn-row:hover, .pin-choices button:hover { scale: 1; }
 .conn-row > span { min-width: 0; }
@@ -45,6 +53,7 @@
 .show-more { margin: 16px auto; display: flex; }
 .conn-data { display: grid; grid-template-columns: auto 1fr; margin: 0; gap: 14px; }
 .conn-data dd { color: var(--label); margin: 0; text-align: right; overflow-wrap: anywhere; }
+.sheet:has(.conn-data) .sheet-f { flex-wrap: wrap; }
 .policy-sections { justify-content: space-between; }
 .site-icon { display: grid; place-items: center; border-radius: 12px; background: var(--blue-soft); color: var(--blue); width: 38px; height: 38px; }
 .site-icon .i { width: 22px; height: 22px; }
@@ -78,11 +87,13 @@
   .live-preview .live-count { margin-left: 0; }
   .live-preview .live-chart { height: 45px; }
 }
+@media (max-width: 970px) {
+  .conn-bar .search { order: 4; min-width: 100%; }
+}
 @media (max-width: 800px) {
   .hero.on { display: block; }
   .live-preview { margin-top: 18px; width: 100%; height: auto; }
   .live-preview .live-count { margin-left: auto; }
-  .conn-bar .search { order: 4; min-width: 100%; }
 }
 @media (max-width: 760px) {
   .route-ctrl { padding-left: 0; }
@@ -94,6 +105,14 @@
   .live-preview { padding: 13px; }
   .live-preview b { font-size: 15px; }
   .live-preview .live-count { font-size: 11px; }
+  #connView { width: 100%; }
+  #connView .seg-btn { flex: 1 0 auto; padding-inline: 5px; height: 30px; }
+  .conn-note { gap: 8px; }
+  .conn-group { position: relative; display: block; }
+  .conn-group .btn { position: absolute; bottom: 15px; right: 17px; margin: 0; }
+  .conn-group:has(.btn) .conn-row > .i { visibility: hidden; }
+  .conn-group .byte-pair small { font-size: 12px; }
+  .sheet:has(.conn-data) .sheet-f .btn { padding-inline: 10px; font-size: 12px; }
   .conn-row { grid-template-columns: minmax(0,1fr) auto; padding: 14px 17px; gap: 9px; }
   .conn-row .byte-pair { grid-area: 1 / 2; }
   .conn-row > .i { margin-left: auto; }

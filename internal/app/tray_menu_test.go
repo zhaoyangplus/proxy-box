@@ -263,6 +263,11 @@ func TestTrayMenuHidesWhenProviderNodesExceedLimit(t *testing.T) {
 	if _, ok := findMenuLabel(buildTrayMenu(hide), "节点"); ok {
 		t.Fatal("31 nodes still showed the node menu")
 	}
+	many, providers := trayControllerBodies(0, 2000, "prov-100")
+	list, err := nodesFromProxies([]byte(many), []byte(providers))
+	if err != nil || len(list) != 31 || cap(list) != 31 {
+		t.Fatalf("tray cache: len=%d cap=%d err=%v", len(list), cap(list), err)
+	}
 }
 
 func TestTrayMenuKeepsProxiesWhenProvidersFail(t *testing.T) {

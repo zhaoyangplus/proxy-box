@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -49,6 +50,7 @@ type Client struct {
 
 	mu           sync.Mutex
 	nodeProvider map[string]string // node name -> provider name
+	heartbeat    heartbeatProviders
 }
 
 // LiveNodeStatus summarizes the currently active proxy group and resolved leaf node in Mihomo.
@@ -103,6 +105,7 @@ type NodeListResult struct {
 // OptimizeResult describes the outcome of an automatic optimal node selection pass.
 type OptimizeResult struct {
 	GroupName    string `json:"groupName"`
+	PreviousNode string `json:"previousNode,omitempty"`
 	SelectedNode string `json:"selectedNode"`
 	DelayMs      int    `json:"delayMs"`
 	TestedCount  int    `json:"testedCount"`
@@ -211,7 +214,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body []byte
 	return data, resp.StatusCode, err
 }
 
-func (c *Client) getProxies(ctx context.Context) (map[string]proxyItem, error) {
+func (c *Client) readSelectors(ctx context.Context) (map[string]proxyItem, error) {
 	data, status, err := c.doRequest(ctx, http.MethodGet, "/proxies", nil)
 	if err != nil {
 		return nil, err
@@ -226,12 +229,20 @@ func (c *Client) getProxies(ctx context.Context) (map[string]proxyItem, error) {
 	if pr.Proxies == nil {
 		pr.Proxies = map[string]proxyItem{}
 	}
+	return pr.Proxies, nil
+}
+
+func (c *Client) getProxies(ctx context.Context) (map[string]proxyItem, error) {
+	proxies, err := c.readSelectors(ctx)
+	if err != nil {
+		return nil, err
+	}
 	names := map[string]string{}
 	if pdata, pstatus, perr := c.doRequest(ctx, http.MethodGet, "/providers/proxies", nil); perr == nil && pstatus >= 200 && pstatus < 300 {
-		pr.Proxies, names = mergeProviderProxies(pr.Proxies, pdata)
+		proxies, names = mergeProviderProxies(proxies, pdata)
 	}
 	c.setNodeProviders(names)
-	return pr.Proxies, nil
+	return proxies, nil
 }
 
 func mergeProviderProxies(proxies map[string]proxyItem, body []byte) (map[string]proxyItem, map[string]string) {
@@ -340,41 +351,48 @@ func (c *Client) TestGroupPath(ctx context.Context, name string) int {
 }
 
 func (c *Client) testSingleNodeDelay(ctx context.Context, nodeName string, timeoutMs int) int {
-	q := fmt.Sprintf("/proxies/%s/delay?url=%s&timeout=%d", url.PathEscape(nodeName), url.QueryEscape(c.delayURL()), timeoutMs)
-	data, status, err := c.doRequest(ctx, http.MethodGet, q, nil)
-	if err != nil {
-		return 0
-	}
-	if status == http.StatusNotFound {
+	delay, err := c.nodeDelay(ctx, "", nodeName, timeoutMs)
+	if err == errNodeNotFound {
 		if provider := c.lookupProvider(nodeName); provider != "" {
 			return c.testProviderNodeDelay(ctx, provider, nodeName, timeoutMs)
 		}
-		return 0
 	}
-	if status < 200 || status >= 300 {
-		return 0
-	}
-	return decodeDelay(data)
+	return delay
 }
 
 func (c *Client) testProviderNodeDelay(ctx context.Context, provider, nodeName string, timeoutMs int) int {
-	q := fmt.Sprintf("/providers/proxies/%s/%s/healthcheck?url=%s&timeout=%d",
-		url.PathEscape(provider), url.PathEscape(nodeName), url.QueryEscape(c.delayURL()), timeoutMs)
-	data, status, err := c.doRequest(ctx, http.MethodGet, q, nil)
-	if err != nil || status != http.StatusOK {
-		return 0
-	}
-	return decodeDelay(data)
+	delay, _ := c.nodeDelay(ctx, provider, nodeName, timeoutMs)
+	return delay
 }
 
-func decodeDelay(data []byte) int {
-	var res struct {
-		Delay int `json:"delay"`
+var errNodeNotFound = errors.New("控制器未找到节点")
+
+// A failed measurement is different from an unavailable controller. Only
+// the former is evidence of an unhealthy route for the automatic picker.
+func (c *Client) nodeDelay(ctx context.Context, provider, nodeName string, timeoutMs int) (int, error) {
+	path := "/proxies/" + url.PathEscape(nodeName) + "/delay"
+	if provider != "" {
+		path = "/providers/proxies/" + url.PathEscape(provider) + "/" + url.PathEscape(nodeName) + "/healthcheck"
 	}
-	if json.Unmarshal(data, &res) != nil {
-		return 0
+	q := fmt.Sprintf("%s?url=%s&timeout=%d", path, url.QueryEscape(c.delayURL()), timeoutMs)
+	data, status, err := c.doRequest(ctx, http.MethodGet, q, nil)
+	if err != nil {
+		return 0, err
 	}
-	return res.Delay
+	switch status {
+	case http.StatusNotFound:
+		return 0, errNodeNotFound
+	case http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return 0, nil
+	case http.StatusOK:
+		var res struct{ Delay *int }
+		if json.Unmarshal(data, &res) == nil && res.Delay != nil && *res.Delay >= 0 {
+			return *res.Delay, nil
+		}
+		return 0, errors.New("节点延迟响应无效")
+	default:
+		return 0, fmt.Errorf("节点测速返回 HTTP %d", status)
+	}
 }
 
 // TunActive reads the running core's TUN listener, independent of the saved preference.

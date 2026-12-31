@@ -1,38 +1,40 @@
-## Proxy Box v3.0.4
+## Proxy Box v3.0.5
 
-这次主线更新可以自己搭建 **2～4 跳代理链**，也可以用密码保护订阅和本地节点缓存。沿用单节点分流的用户可以继续使用原有规则，两项新功能都按需启用。
+本次更新可在建立连接前模拟分流，连接后核对实际命中的规则。另有自动选线、订阅刷新、系统代理和后台资源占用方面的改进。
 
-[中文使用指南](https://github.com/zhaoyangplus/proxy-box/blob/v3.0.4/README.md) · [English guide](https://github.com/zhaoyangplus/proxy-box/blob/v3.0.4/README.en.md) · [Linux Server](https://github.com/zhaoyangplus/proxy-box/blob/v3.0.4/docs/server.md)
+### 与 v3.0.4 相比
 
-### 与 v3.0.3 相比
+- **模拟分流**。从「智能分流」、连接详情或「连接诊断」打开，输入目标、进程和入口。模拟不会访问目标或修改配置。
+- **规则优先级与冲突**。按实际配置顺序展示预计命中、被覆盖和可能命中的规则。缺少进程路径或依赖地理库时提示进一步确认。
+- **默认规则归档**。在「实时连接」查看命中 MATCH 或 FINAL 的连接，按目标、应用、入口和通道分组，可直接添加网站规则。
+- **规则命中统计**。按规则、规则值和通道去重统计，可展开查看样本。与默认规则归档共用当前窗口最近 1000 条采样连接，短连接可能漏采，记录不写入磁盘。
+- **连接诊断**。区分本机配置和连通性实测，展示通道节点或链路、最近健康检查和异常排查建议。切换通道或离开页面会取消当前检测。
+- **切换前复测**。自动优选如果根据旧的整组测速结果准备换节点，会复测最多 3 个候选。没有候选通过就保留原选择。
+- **订阅刷新**。手动和定时更新仍会下载订阅、更新用量和检查时间。规范化后的节点内容相同且本地缓存可用时，跳过缓存重写和内核重载。支持加密缓存。
+- **当前节点检测**。日常和专属通道通常每 15 秒分别检查当前节点。失败后按「设置 → 智能选线」的故障重试间隔复查，默认 10 秒。开启自动优选且允许切换时，连续失败会提前检测整组。全部直连和使用代理链的通道暂停自动检测。
+- **桌面系统代理**。总览和托盘会核对系统代理。若外部关闭了代理或改用了其他地址，可在总览选择「重新启用」或「取消接管」。读取失败时提示状态未知。服务器版不接管系统代理。
+- **自动切换历史**。两个通道合计保留最近 100 条记录，按通道合并连续相同的失败。历史仅保留在进程内存中，可手动清空。手动选点和内核自动组内部变更不计入历史。
+- **后台检测**。内核仍会返回完整的连接数据，总览只提取流量总量与连接数，省去逐条构建连接详情的开销。完整状态检测降低了定时检查频率，配置变更、内核状态变化或窗口重新打开时会触发检查。轻量健康检查会复用节点信息。
+- **托盘空闲卸载**。支持隐藏到托盘的桌面版会在窗口隐藏且空闲约 30 秒后卸载 WebView 页面，主程序和正在运行的内核继续工作。未保存的设置、打开的弹窗或未完成的页面操作会延后卸载。重新打开时回到上次所在页面。流量曲线、连接采样历史和临时筛选会随页面卸载清空。
 
-| 功能 | v3.0.3 | v3.0.4 |
-| --- | --- | --- |
-| 代理链 | 能在实时连接里查看经过的节点，应用和网站可固定到单个节点 | 可自行选择入口、中转和出口，测试整条链路，再分配给日常代理、专属通道、应用或网站 |
-| 订阅保护 | 订阅列表和本地节点缓存以明文保存 | 可同时加密两者，完全退出后自动锁定，复制原始链接需再次验证密码 |
-| 订阅更新 | 已支持下载失败时回退 | 下载期间若修改了地址或请求参数，会丢弃旧结果。更新后若内核重载失败，会尝试恢复原订阅、缓存和运行配置 |
-| 应用分流与 TUN | 支持应用规则和可选 TUN | 改进同一应用多个进程的归类。界面分别显示 TUN 授权与实际运行状态，切换失败时尝试恢复原配置 |
-| Linux 服务器版 | 两个服务器包在打标签后补发，单独提供校验文件 | 标签源码包含服务器版，amd64 和 arm64 包随桌面版一同构建，统一使用 `SHA256SUMS.txt` |
+现有的手动节点保护、切换冷却和最低评分提升继续生效。轻量检查会通过当前节点访问延迟测试 URL，不会自动下载测速文件。即使关闭自动优选，仍会检测延迟。
 
-### 使用与升级提示
+### Changes since v3.0.4
 
-- **只让一个网站走代理链**。启动内核，在「代理节点 → 新建链路」中选好入口和出口，点「下一步 → 测试链路」查看延迟及可获取的出口 IP 和地区。点「保存」，再到「智能分流 → 网站规则」选择「链式代理」。其他网站继续使用原来的规则。
-- **将链路用于整个通道**。选择「保存并使用」后，该通道暂停自动优选。某一跳的节点缺失时，经过这条链路的连接会被阻止。请替换缺失节点或恢复对应订阅。
-- **开启订阅保护前**，请妥善保存至少 10 个字符的密码。下次启动需在「订阅管理」解锁。**忘记密码无法恢复加密内容**。需要无人值守重启的服务器请留意这一点。
-- **如需退回 v3.0.3**，先在 v3.0.4 关闭订阅保护，再将使用链路的通道和规则切回普通节点或其他旧版支持的策略。
-
-### Changes since v3.0.3
-
-- **Build your own proxy chains.** v3.0.3 showed the path of a live connection and let you pin a single node. You can now test and save a chain of two to four nodes, then use it for either channel or for an individual app or site. A channel using a chain pauses automatic selection. A missing hop blocks traffic through that chain.
-- **Encrypt subscriptions and cached nodes.** This is optional. Set a password of at least 10 characters. Enter it after restarting the process and when copying an original subscription URL. **Lost passwords cannot be recovered.** Unattended servers will also need a manual unlock after restart.
-- **Recover from failed changes.** Proxy Box discards stale downloads after a URL or request setting changes. If a subscription reload fails, it tries to restore the previous subscriptions, cache and running configuration. App grouping handles multiple processes more consistently. TUN now reports permissions and active status separately.
-- **Linux Server ships with the desktop builds.** The v3.0.3 server archives were added after tagging. Both architectures now build from the tagged source and share the desktop checksum file.
-
-Before downgrading to v3.0.3, disable subscription protection and switch any channels or rules using chains to a supported route.
+- Preview a route from Routing, connection details or Diagnostics. Inspect precedence, conflicting policies and unresolved conditions without contacting the target.
+- Find sampled connections that used MATCH or FINAL, add site rules and inspect per-rule hit counts. The two views share up to 1,000 unique connection samples in the current window. Short connections can be missed.
+- Diagnostics separates local settings from live probes and shows the selected node or chain, its health and troubleshooting advice. Switching channels or leaving the page cancels outstanding requests.
+- Automatic selection retests up to three alternatives before switching on the basis of cached rankings. If all fail, the current selection stays in place.
+- Identical subscription refreshes skip cache writes and core reloads, including with encrypted caches. Downloads and usage updates still run.
+- Each active node is normally checked every 15 seconds. A failed check is retried after the configured interval, 10 seconds by default. Repeated failures can trigger an early group scan. Direct mode and channels using a chain pause these checks.
+- On desktop, Overview and the tray indicate when the system proxy is disabled, changed externally or cannot be verified. Use 重新启用 to re-enable it or 取消接管 to stop managing it.
+- Overview → 切换历史 shows up to 100 automatic switches and failed attempts in memory. Repeated failures are grouped per channel. Clear the history manually or exit the process to discard it.
+- The core still sends the full connections response. Overview extracts totals and the connection count without building individual connection details. Full status checks run less often and respond to configuration changes, core state changes and reopening the window. Lightweight health checks reuse node metadata.
+- On desktops with tray support, the WebView page unloads after about 30 seconds of idle time in the tray. The app and any running core continue working. Unsaved settings, open dialogs and pending page actions delay unloading. Reopening the window restores the last tab. Unloading clears the traffic chart, connection samples and temporary filters.
 
 ### 下载与校验 · Downloads
 
-八个压缩包都内含 mihomo v1.19.34，与上版相同。独立 Windows EXE 首次运行时可能需要下载内核。请使用 [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.4/SHA256SUMS.txt) 校验下载文件。
+八个压缩包都内含 mihomo v1.19.34，与上版相同。独立 Windows EXE 首次运行时可能需要下载内核。请使用 [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/SHA256SUMS.txt) 校验下载文件。
 
 All eight archives include mihomo v1.19.34. Standalone Windows executables may download the core on first use. Verify downloads against `SHA256SUMS.txt`.
 
@@ -47,4 +49,4 @@ macOS 使用临时签名，未经 Apple 公证。Linux 桌面版需要 WebKitGTK
 
 macOS builds are ad hoc signed and have no notarization. Linux desktop builds require WebKitGTK 4.1 and GTK 3. Choose Server for a headless host.
 
-[完整变更 · Full changelog](https://github.com/zhaoyangplus/proxy-box/compare/v3.0.3...v3.0.4)
+[完整变更 · Full changelog](https://github.com/zhaoyangplus/proxy-box/compare/v3.0.4...v3.0.5)

@@ -8,6 +8,48 @@ const O = require("../ui/features/overview/logic.js");
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 
+test("health follows the resolved node, not another channel or an old selection", function () {
+  const list = { currentSelect: "⚡ AUTO", resolvedNode: "Tokyo", nodes: [
+    { name: "⚡ AUTO" }, { name: "Tokyo", delayMs: 162, speedMBps: 2.5 }
+  ] };
+  const tile = O.channelTile("daily", list, true, 27890);
+  const sample = { node: "Tokyo", delayMs: 45, checkedAt: "2026-12-20T10:10:12Z" };
+  const html = O.metricsHTML(tile, { daily: sample });
+  assert.match(html, /45<small>ms/);
+  assert.match(html, /检测/);
+  assert.match(html, /2.5<small>MB/);
+  assert.doesNotMatch(html, /162/);
+  assert.match(O.metricsHTML(tile, { ai: sample }), /162/);
+  assert.match(O.metricsHTML(tile, { daily: { ...sample, node: "Other" } }), /162/);
+  assert.match(O.metricsHTML(tile, { daily: { ...sample, delayMs: 0 } }), /未连通/);
+  assert.equal(O.metricsHTML(O.channelTile("daily", { chainName: "Tokyo" }, true, 1), { daily: sample }), "");
+  assert.equal(O.metricsHTML(O.channelTile("daily", list, false, 1), { daily: sample }), "");
+});
+
+test("history differentiates switches and repeated failures, escaping names and reasons", function () {
+  assert.match(O.historyHTML([]), /暂无自动切换记录/);
+  const at = "2026-12-20T10:10:12Z";
+  const html = O.historyHTML([
+    { at, channel: "daily", from: HOSTILE, to: "B", delayMs: 32, reason: "复测通过" },
+    { at, channel: "ai", from: "C", count: 3, reason: HOSTILE }
+  ]);
+  for (const expected of ["日常代理", "专属通道", "→ B", "32 ms", "复测通过", "连续 3 次", "未切换", "&lt;img"]) {
+    assert.ok(html.includes(expected));
+  }
+  assert.ok(!html.includes(HOSTILE));
+});
+
+test("external changes offer explicit proxy actions without claiming the port is active", function () {
+  assert.match(O.sysSub(true, true, 27890, "unknown"), /无法核实/);
+  assert.match(O.sysSub(true, false, 27890, "disabled"), /外部关闭/);
+  assert.match(O.sysSub(true, false, 27890, "other"), /其他地址/);
+  assert.doesNotMatch(O.sysSub(false, false, 27890, "other"), /其他地址/);
+  const html = O.pageHTML({ proxyDrift: true });
+  assert.match(html, /重新启用/);
+  assert.match(html, /取消接管/);
+  assert.doesNotMatch(O.pageHTML({ server: true, proxyDrift: true }), /重新启用|取消接管/);
+});
+
 test("core start settles to error, running, or stopped without reviving download", function () {
   assert.deepEqual(O.settleStart({ cancelled: true, error: "已取消" }), { phase: "stopped", error: "", warning: "" });
   assert.deepEqual(O.settleStart({ error: "内核下载失败" }), { phase: "error", error: "内核下载失败", warning: "" });
@@ -173,8 +215,9 @@ test("geo status, hero progress, and jump summaries use real fields only", funct
   const apps = O.appsSummary({ managedApps: { cursor: true, codex: true, antigravity: false, claude_code: false, extra: true } });
   assert.deepEqual({ on: apps.on, total: apps.total }, { on: 2, total: 4 });
   assert.equal(apps.text, "2 / 4 个应用走专属通道");
-  assert.equal(O.MODE_TEXT.rule, "国内网站直连；已指定的专属应用与 AI 域名走专属通道；其余流量走日常代理。");
-  assert.equal(O.MODE_TEXT.global, "除局域网外的常规流量走日常代理；已指定的专属应用仍固定走专属通道。");
+  assert.match(O.MODE_TEXT.rule, /应用规则优先于网站规则/);
+  assert.match(O.MODE_TEXT.global, /全局策略组.*专属入口仍走专属通道/);
+  assert.match(O.MODE_TEXT.direct, /日常入口直连.*专属入口仍走专属通道/);
   assert.equal(O.heroState({}).caption, "启动后日常代理与专属通道同时可用");
   assert.equal(O.channelTile("ai", undefined, false, 0).title, "专属通道");
 });

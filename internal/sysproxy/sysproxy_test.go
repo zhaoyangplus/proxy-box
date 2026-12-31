@@ -216,7 +216,6 @@ func TestRepeatedSetKeepsOriginalBackup(t *testing.T) {
 	seedAll(t, h.reg)
 
 	must(t, h.c.Set("127.0.0.1", 27890, "first"))
-	must(t, h.reg.SetString(nameProxyServer, "evil:1"))
 	must(t, h.c.Set("127.0.0.1", 27891, "second"))
 
 	requireApplied(t, h.reg, "127.0.0.1:27891", "second")

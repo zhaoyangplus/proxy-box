@@ -6,11 +6,19 @@ import "sync"
 
 // darwinLive guards the backup file and networksetup against overlapping calls.
 var darwinLive sync.Mutex
+var darwinStatusCache cmdStatusCache
+
+func Check(port int) Status {
+	darwinLive.Lock()
+	defer darwinLive.Unlock()
+	return darwinStatusCache.check(port, readDarwin)
+}
 
 // Set enables the macOS system proxy for each active network service.
 func Set(host string, port int, bypass string) error {
 	darwinLive.Lock()
 	defer darwinLive.Unlock()
+	darwinStatusCache = cmdStatusCache{}
 	path, err := unixBackupPath()
 	if err != nil {
 		return err
@@ -22,6 +30,7 @@ func Set(host string, port int, bypass string) error {
 func Restore() error {
 	darwinLive.Lock()
 	defer darwinLive.Unlock()
+	darwinStatusCache = cmdStatusCache{}
 	path, err := unixBackupPath()
 	if err != nil {
 		return err

@@ -15,7 +15,7 @@ func startLocalAPIServer(hub *sseHub, rt *appRuntime, appUpdater *updater.Update
 func newWebMux(hub *sseHub, rt *appRuntime, appUpdater *updater.Updater, onBeforeRestart, onAfterRestart func()) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServer(http.FS(ui.Files)))
-	mux.HandleFunc("/api/events", handleEvents(hub))
+	mux.HandleFunc("/api/events", handleEvents(hub, rt))
 	mux.HandleFunc("/api/version", handleVersion(appUpdater))
 	mux.HandleFunc("/api/snapshot", func(w http.ResponseWriter, r *http.Request) {
 		web.WriteJSON(w, http.StatusOK, rt.snapshot())
@@ -56,12 +56,16 @@ func (a *appRuntime) registerRuntimeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/core/ports", a.handleCorePorts)
 	mux.HandleFunc("/api/core/mode", a.handleCoreMode)
 	if !a.serverMode {
+		if a.panel != nil {
+			mux.HandleFunc("/api/tray/park", a.panel.handlePark)
+		}
 		mux.HandleFunc("/api/core/import-binary", a.handleImportBinary)
 		mux.HandleFunc("/api/browse-core", a.handleBrowseCore)
 		mux.HandleFunc("/api/sysproxy/set", a.handleSysproxySet)
 		a.registerTun(mux)
 	}
 	mux.HandleFunc("/api/nodes/list", a.handleNodesList)
+	mux.HandleFunc("/api/nodes/history", a.handleSelectionHistory)
 	mux.HandleFunc("/api/nodes/select", a.handleNodesSelect)
 	mux.HandleFunc("/api/nodes/test", a.handleNodesTest)
 	mux.HandleFunc("/api/connections", a.handleConnections)
@@ -73,6 +77,7 @@ func (a *appRuntime) registerRouting(mux *http.ServeMux) {
 	mux.HandleFunc("/api/chains", a.handleChains)
 	mux.HandleFunc("/api/chains/test", a.handleChainTest)
 	mux.HandleFunc("/api/routes/sites", a.handleSites)
+	mux.HandleFunc("/api/routes/preview", a.handleRoutePreview)
 	mux.HandleFunc("/api/routes/targets", a.handleRouteTargets)
 	mux.HandleFunc("/api/apps/discover", a.handleAppsDiscover)
 	mux.HandleFunc("/api/apps/routes", a.handleAppRoutes)

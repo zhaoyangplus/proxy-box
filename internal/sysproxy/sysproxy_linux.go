@@ -9,6 +9,18 @@ import (
 
 // linuxLive guards the backup file and the desktop tools against overlapping calls.
 var linuxLive sync.Mutex
+var linuxStatusCache cmdStatusCache
+
+func Check(port int) Status {
+	linuxLive.Lock()
+	defer linuxLive.Unlock()
+	return linuxStatusCache.check(port, func(run cmdRun) (cmdBackup, error) {
+		env := linuxHost()
+		env.Run = run
+		family, _ := classifyDesktop(env.Getenv("XDG_CURRENT_DESKTOP"), env.Getenv("DESKTOP_SESSION"))
+		return readLinux(env, family)
+	})
+}
 
 func linuxHost() linuxCmds {
 	return linuxCmds{Run: runHost, LookPath: lookHost, Getenv: os.Getenv}
@@ -18,6 +30,7 @@ func linuxHost() linuxCmds {
 func Set(host string, port int, bypass string) error {
 	linuxLive.Lock()
 	defer linuxLive.Unlock()
+	linuxStatusCache = cmdStatusCache{}
 	path, err := unixBackupPath()
 	if err != nil {
 		return err
@@ -29,6 +42,7 @@ func Set(host string, port int, bypass string) error {
 func Restore() error {
 	linuxLive.Lock()
 	defer linuxLive.Unlock()
+	linuxStatusCache = cmdStatusCache{}
 	path, err := unixBackupPath()
 	if err != nil {
 		return err

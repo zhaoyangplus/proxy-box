@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 
 	"proxy-box/internal/clashscript"
@@ -136,13 +135,9 @@ func assembleBuiltin(procs map[string]*procDetail, paths []string, settings conf
 
 	proxyPort := mixed
 	if running {
-		if reach, httpOK := probe(info.ProxyHost, aiPort); reach && httpOK {
-			info.DedicatedPortActive = true
-			info.PortReachable = true
-			info.HTTPVerified = true
+		probeBuiltinPorts(&info, probe)
+		if info.DedicatedPortActive {
 			proxyPort = aiPort
-		} else {
-			info.PortReachable, info.HTTPVerified = probe(info.ProxyHost, mixed)
 		}
 		var live mihomo.LiveNodeStatus
 		if preLive != nil {
@@ -161,6 +156,26 @@ func assembleBuiltin(procs map[string]*procDetail, paths []string, settings conf
 	}
 	info.ProxyURL = fmt.Sprintf("http://%s:%d", info.ProxyHost, proxyPort)
 	return info
+}
+
+func probeBuiltinPorts(info *ProxyClientInfo, probe func(string, int) (bool, bool)) {
+	reach, httpOK := probe(info.ProxyHost, info.DedicatedPort)
+	info.DedicatedPortActive = reach && httpOK
+	info.PortReachable, info.HTTPVerified = reach, httpOK
+	if !info.DedicatedPortActive {
+		info.PortReachable, info.HTTPVerified = probe(info.ProxyHost, info.MixedPort)
+	}
+}
+
+// BuiltinPortsChanged checks only the loopback listeners needed for IDE
+// auto-sync. It skips process enumeration, YAML, controller and app settings.
+func BuiltinPortsChanged(prev ProxyClientInfo) bool {
+	if prev.ID != "builtin" || !prev.Running || prev.ProxyHost != "127.0.0.1" {
+		return false
+	}
+	next := prev
+	probeBuiltinPorts(&next, isHTTPProxyPort)
+	return next.DedicatedPortActive != prev.DedicatedPortActive || next.PortReachable != prev.PortReachable
 }
 
 func ourMihomo(procs map[string]*procDetail, paths []string) (procInstance, bool) {
@@ -321,18 +336,18 @@ func stampProvidersDir(b *strings.Builder, path string) {
 	if err != nil {
 		return
 	}
-	names := make([]string, 0, len(entries))
+	// os.ReadDir returns sorted entries. On Windows Info usually reuses the
+	// metadata from directory enumeration instead of opening each provider.
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
-		names = append(names, entry.Name())
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		full := filepath.Join(path, name)
-		if info, err := os.Stat(full); err == nil && !info.IsDir() {
-			fmt.Fprintf(b, "%d:%d|", info.ModTime().UnixNano(), info.Size())
+		info, err := entry.Info()
+		if entry.Type()&os.ModeSymlink != 0 {
+			info, err = os.Stat(filepath.Join(path, entry.Name()))
+		}
+		if err == nil && !info.IsDir() {
+			fmt.Fprintf(b, "%s:%d:%d|", entry.Name(), info.ModTime().UnixNano(), info.Size())
 		}
 	}
 }

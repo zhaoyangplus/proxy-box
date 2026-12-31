@@ -343,7 +343,7 @@
           return settingSwitch(channel.key + ".respectManual", channel.label + "尊重手动节点选择");
         })
       ),
-      h("p", { class: "group-f", text: "关闭自动优选仍会检测延迟。开启手动保护后，后台不会切换你指定的节点。冷却和最低评分提升设为 0 可取消对应限制。" })
+      h("p", { class: "group-f", text: "当前节点通常每 15 秒单独检测一次，失败后按故障重试间隔复查。关闭自动优选仍会检测延迟。开启手动保护后，后台不会切换你指定的节点。冷却和最低评分提升设为 0 可取消对应限制。" })
     );
   }
 
@@ -740,6 +740,7 @@
   }
 
   PB.registerTab("settings", {
+    keepAlive: isDirty,
     enter: function (node) {
       root = node;
       if (typeof PB.setChannel === "function") PB.setChannel("daily");

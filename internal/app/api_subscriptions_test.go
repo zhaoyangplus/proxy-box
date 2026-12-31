@@ -82,7 +82,9 @@ func TestSubsRoundTripAndCoreNodeCount(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
 	}
-	if updated.Subscription.NodeCount != 3 || coreFake.reloads != 1 {
+	// The provider is unchanged, but the newly started core can now report
+	// its filtered count without reloading.
+	if updated.Subscription.NodeCount != 3 || coreFake.reloads != 0 {
 		t.Fatalf("count %d reloads %d", updated.Subscription.NodeCount, coreFake.reloads)
 	}
 	if strings.Contains(rec.Body.String(), configstoreSecret(t)) {

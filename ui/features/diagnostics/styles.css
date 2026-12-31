@@ -1,0 +1,29 @@
+.diag-local .card-h { flex-wrap: wrap; }
+.diag-local .card-t { margin: 0; }
+.diag-local dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 15px 24px;
+  margin: 0;
+}
+.diag-local dd { margin: 4px 0 0; font-size: 14px; font-weight: 600; }
+.diag-local .diag-alert { color: var(--orange-text); }
+.diag-note {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--sep);
+}
+.diag-note span { flex: 1 1 160px; }
+.diag-local, .diag .diag-info, .diag .drow-detail p { overflow-wrap: anywhere; }
+.diag .diag-info { min-width: min(100%, 200px); }
+.diag-loop { container-type: inline-size; }
+@container (min-width: 660px) {
+  .diag-local dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 500px) {
+  .diag .card { padding: 16px; }
+  .diag-local dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .diag .drow-btn { padding: 0 12px; gap: 8px; }
+}
+@container (max-width: 325px) {
+  .diag-local dl { grid-template-columns: 1fr; }
+}

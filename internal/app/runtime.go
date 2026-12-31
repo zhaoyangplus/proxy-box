@@ -47,6 +47,7 @@ type appRuntime struct {
 	restore      func() error
 	restoreApps  func() error
 	setProxy     func(host string, port int, bypass string) error
+	proxyStatus  func(port int) sysproxy.Status
 	ensureBinary func(ctx context.Context, coreDir string, proxyURLs []string, onProgress core.ProgressFunc) (string, error)
 	importBinary func(srcPath, coreDir string) (string, error)
 	proxyURLs    func() []string
@@ -58,7 +59,12 @@ type appRuntime struct {
 	pendingStops          int
 	lifecycleMu           sync.Mutex
 	proxyActive           atomic.Bool
+	trayHidden            atomic.Bool
+	panel                 *trayPanel
+	visibilityChanged     chan struct{}
 	dailyPicker, aiPicker channelPicker
+	selectionLog          selectionLog
+	probes                probeController
 	routingEpoch          atomic.Uint64
 	chainProbe            sync.Mutex
 	shutdownMu            sync.Mutex
@@ -86,15 +92,17 @@ func newAppRuntime(hub *sseHub) (*appRuntime, error) {
 	}
 	mgr := core.NewManager(dir)
 	a := &appRuntime{
-		hub:     hub,
-		core:    mgr,
-		coreDir: dir,
-		restore: sysproxy.Restore,
+		visibilityChanged: make(chan struct{}, 1),
+		hub:               hub,
+		core:              mgr,
+		coreDir:           dir,
+		restore:           sysproxy.Restore,
 		restoreApps: func() error {
 			_, err := configurator.RestoreAll()
 			return err
 		},
 		setProxy:     sysproxy.Set,
+		proxyStatus:  sysproxy.Check,
 		ensureBinary: core.EnsureBinary,
 		importBinary: core.ImportBinary,
 		flight:       newSubFlight(),

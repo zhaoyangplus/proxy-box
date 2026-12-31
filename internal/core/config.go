@@ -135,8 +135,8 @@ func renderConfig(params ConfigParams, providers []ProviderSpec, providerKey str
 	if err != nil {
 		return "", err
 	}
-	useSubRules := len(custom) > 0 && params.Mode == ModeRule
-	if useSubRules {
+	dedicated := dedicatedRules(params.Mode, custom)
+	if len(dedicated) > 0 {
 		fmt.Fprintf(&b, "  - name: %s\n    type: mixed\n    port: %d\n    listen: '127.0.0.1'\n    udp: true\n    rule: pb-dedicated\n", yamlSingle(clashscript.DedicatedListenerName), params.AIDedicatedPort)
 	} else {
 		writeListener(&b, clashscript.DedicatedListenerName, params.AIDedicatedPort, true, mihomo.AIGroupName)
@@ -173,12 +173,11 @@ func renderConfig(params ConfigParams, providers []ProviderSpec, providerKey str
 			fmt.Fprintf(&b, "%s- %s\n", indent, yamlSingle(rule[:i+1]+"REJECT"))
 		}
 	}
-	if useSubRules {
+	if len(dedicated) > 0 {
 		b.WriteString("sub-rules:\n  pb-dedicated:\n")
-		for _, line := range custom {
+		for _, line := range dedicated {
 			writeRule("    ", line)
 		}
-		writeRule("    ", "MATCH,"+mihomo.AIGroupName)
 	}
 	b.WriteString("rules:\n")
 	for _, rule := range rulesWithCustom(params.EnabledAIApps, custom, params.BypassCN, params.GeoReady) {
@@ -413,16 +412,27 @@ func renderRules(enabled []string, routes []AppRoute, bypassCN, geoReady bool) [
 	return rulesWithCustom(enabled, custom, bypassCN, geoReady)
 }
 
-func rulesWithCustom(enabled, custom []string, bypassCN, geoReady bool) []string {
-	self := clashscript.OwnProcess(runtime.GOOS, runtime.GOARCH)
-	rules := []string{
+func dedicatedRules(mode string, custom []string) []string {
+	if mode != ModeRule || len(custom) == 0 {
+		return nil
+	}
+	return append(slices.Clip(custom), "MATCH,"+mihomo.AIGroupName)
+}
+
+func localRules() []string {
+	return []string{
 		"IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
 		"IP-CIDR6,::1/128,DIRECT,no-resolve",
 		"IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
 		"IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
 		"IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
-		"PROCESS-NAME," + self + "," + mihomo.AIGroupName,
+		"PROCESS-NAME," + clashscript.OwnProcess(runtime.GOOS, runtime.GOARCH) + "," + mihomo.AIGroupName,
 	}
+}
+
+func rulesWithCustom(enabled, custom []string, bypassCN, geoReady bool) []string {
+	self := clashscript.OwnProcess(runtime.GOOS, runtime.GOARCH)
+	rules := localRules()
 	rules = append(rules, custom...)
 	seenProc := map[string]bool{self: true}
 	managed := orderedEnabledApps(enabled)

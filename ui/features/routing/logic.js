@@ -414,9 +414,11 @@
     };
   }
 
-  function topbarHTML() {
+  function topbarHTML(siteActions) {
     var u = util();
-    return '<button type="button" class="btn sm cl" id="rtRefresh" title="刷新进程">' + u.ic("refresh") + '<span class="lbl">刷新进程</span></button>' +
+    var preview = '<button type="button" class="btn sm" id="rtPreview">' + u.ic("route") + "模拟分流</button>";
+    if (siteActions) return preview + siteActions;
+    return preview + '<button type="button" class="btn sm cl" id="rtRefresh" title="刷新进程">' + u.ic("refresh") + '<span class="lbl">刷新进程</span></button>' +
       '<button type="button" class="btn sm prominent" id="rtAdd">' + u.ic("plus") + "添加应用</button>";
   }
 

@@ -68,6 +68,39 @@ func TestAPIGuard(t *testing.T) {
 		}
 	})
 
+	t.Run("selection history is private and only supports read and clear", func(t *testing.T) {
+		for _, tc := range []struct {
+			method, cookie string
+			want           int
+		}{
+			{"GET", "", 401}, {"DELETE", "", 401}, {"POST", token, 405},
+			{"GET", token, 200}, {"DELETE", token, 200},
+		} {
+			req := guardRequest(tc.method, origin+"/api/nodes/history", host, "", tc.cookie)
+			if rec := serveGuard(h, req); rec.Code != tc.want {
+				t.Fatalf("%s got %d, want %d", tc.method, rec.Code, tc.want)
+			}
+		}
+	})
+
+	t.Run("preview requires an authenticated JSON post", func(t *testing.T) {
+		for _, tc := range []struct {
+			method, cookie, contentType string
+			want                        int
+		}{
+			{"POST", "", "application/json", 401},
+			{"GET", token, "", 405},
+			{"POST", token, "text/plain", 415},
+			{"POST", token, "application/json", 200},
+		} {
+			req := guardRequest(tc.method, origin+"/api/routes/preview", host, `{"channel":"daily","target":"example.org"}`, tc.cookie)
+			req.Header.Set("Content-Type", tc.contentType)
+			if rec := serveGuard(h, req); rec.Code != tc.want {
+				t.Fatalf("%s got %d, want %d", tc.method, rec.Code, tc.want)
+			}
+		}
+	})
+
 	t.Run("wrong token", func(t *testing.T) {
 		rec := serveGuard(h, guardRequest(http.MethodGet, "http://"+host+"/?t=00", host, "", ""))
 		if rec.Code != http.StatusUnauthorized {

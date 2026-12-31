@@ -4,6 +4,14 @@ package desktop
 
 import "C"
 
+//export pbDesktopHideOnClose
+func pbDesktopHideOnClose() C.int {
+	if gtkCurrent != nil && gtkCurrent.opt.OnCloseHide != nil && gtkCurrent.opt.OnCloseHide() {
+		return 1
+	}
+	return 0
+}
+
 //export pbDesktopDrain
 func pbDesktopDrain() {
 	if gtkCurrent == nil {

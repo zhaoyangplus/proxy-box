@@ -358,6 +358,7 @@ type note struct {
 type Manager struct {
 	host  MenuHost
 	stop  int32
+	ready int32
 	notes chan note
 }
 
@@ -375,6 +376,8 @@ func (m *Manager) SetMenu(fn func() []MenuItem) {
 		m.host.SetMenu(fn)
 	}
 }
+
+func (m *Manager) Ready() bool { return m != nil && atomic.LoadInt32(&m.ready) != 0 }
 
 func (m *Manager) SetShutdown(fn func()) {
 	if m != nil {
@@ -394,11 +397,16 @@ func (m *Manager) Start(tooltip string) {
 		if C.pb_tray_connect(tip) == 0 {
 			return
 		}
+		atomic.StoreInt32(&m.ready, 1)
 		for atomic.LoadInt32(&m.stop) == 0 {
 			if C.pb_tray_iterate(200) == 0 {
 				break
 			}
 			m.flushNotes()
+		}
+		atomic.StoreInt32(&m.ready, 0)
+		if atomic.LoadInt32(&m.stop) == 0 {
+			m.ShowMainWindow()
 		}
 		C.pb_tray_shutdown()
 	}()

@@ -44,7 +44,7 @@ func (p SelectionPolicy) Validate() error {
 		label           string
 		value, min, max int
 	}{
-		{"自动延迟检测周期（分钟）", p.DelayMinutes, 1, 60},
+		{"整组延迟检测周期（分钟）", p.DelayMinutes, 1, 60},
 		{"智能优选周期（分钟）", p.OptimizeMinutes, 1, 60},
 		{"故障重试间隔（秒）", p.RetrySeconds, 5, 60},
 		{"节点切换冷却（分钟）", p.CooldownMinutes, 0, 30},

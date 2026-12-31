@@ -5,6 +5,11 @@ const assert = require("node:assert/strict");
 require("../ui/shared/util.js");
 const D = require("../ui/features/diagnostics/logic.js");
 
+test("direct mode bypasses rules but preserves the dedicated listener", function () {
+  assert.match(D.localHTML({running:true, mode:"direct", channel:"ai"}), /仍固定使用专属通道/);
+  assert.match(D.localHTML({running:true, mode:"direct", channel:"daily"}), /日常入口直连/);
+});
+
 const HOSTILE = "<img src=x onerror=alert(1)>";
 
 function assertInert(html) {

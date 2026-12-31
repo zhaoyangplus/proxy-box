@@ -21,6 +21,8 @@ type coreEvent struct {
 
 type sseEvent struct {
 	Type       string                    `json:"type"`
+	Hidden     bool                      `json:"hidden,omitempty"`
+	Sequence   uint64                    `json:"sequence,omitempty"`
 	Reason     string                    `json:"reason,omitempty"`
 	ShouldDiag bool                      `json:"shouldDiag"`
 	Snapshot   *detector.SystemSnapshot  `json:"snapshot,omitempty"`
@@ -30,12 +32,26 @@ type sseEvent struct {
 }
 
 type sseHub struct {
-	mu      sync.Mutex
-	clients map[chan []byte]struct{}
+	mu          sync.Mutex
+	clients     map[chan []byte]struct{}
+	wakeWatcher chan struct{}
 }
 
 func newSSEHub() *sseHub {
-	return &sseHub{clients: make(map[chan []byte]struct{})}
+	return &sseHub{clients: make(map[chan []byte]struct{}), wakeWatcher: make(chan struct{}, 1)}
+}
+
+func (h *sseHub) hasClients() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.clients) > 0
+}
+
+func (h *sseHub) wake() {
+	select {
+	case h.wakeWatcher <- struct{}{}:
+	default:
+	}
 }
 
 const sseClientBuffer = 32
@@ -44,6 +60,9 @@ func (h *sseHub) subscribe() chan []byte {
 	ch := make(chan []byte, sseClientBuffer)
 	h.mu.Lock()
 	h.clients[ch] = struct{}{}
+	if len(h.clients) == 1 {
+		h.wake()
+	}
 	h.mu.Unlock()
 	return ch
 }
@@ -88,13 +107,17 @@ func (a *appRuntime) broadcastCore(phase, message string, downloaded, total int6
 	if a == nil || a.hub == nil {
 		return
 	}
+	switch phase {
+	case "running", "stopped", "error":
+		a.hub.wake()
+	}
 	a.hub.broadcast(sseEvent{
 		Type: "core",
 		Core: &coreEvent{Phase: phase, Message: message, Downloaded: downloaded, Total: total},
 	})
 }
 
-func handleEvents(hub *sseHub) http.HandlerFunc {
+func handleEvents(hub *sseHub, rt *appRuntime) http.HandlerFunc {
 	return func(rw http.ResponseWriter, r *http.Request) {
 		flusher, ok := rw.(http.Flusher)
 		if !ok {
@@ -112,6 +135,11 @@ func handleEvents(hub *sseHub) http.HandlerFunc {
 		defer ping.Stop()
 
 		_, _ = fmt.Fprintf(rw, ": connected\n\n")
+		// A reconnect can occur after the user has hidden the native window.
+		if rt != nil && rt.panel != nil {
+			data, _ := json.Marshal(rt.panel.event())
+			_, _ = fmt.Fprintf(rw, "data: %s\n\n", data)
+		}
 		flusher.Flush()
 
 		for {
