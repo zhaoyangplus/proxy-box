@@ -1,4 +1,4 @@
-//go:build (darwin && cgo && !webonly) || (linux && cgo && !webonly)
+//go:build ((darwin && cgo && !webonly) || (linux && cgo && !webonly)) && !gio
 
 package tray
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"sync"
 	"time"
 
 	"proxy-box/internal/configstore"
@@ -22,7 +23,7 @@ import (
 const appWindowTitle = "Proxy Box - 本地代理工作台"
 
 func runDesktop(version string, webMode, restarted bool) {
-	native := !webMode && desktop.Native()
+	native := !webMode && (desktop.Native() || gioDesktop)
 	if native {
 		runtime.LockOSThread()
 	}
@@ -53,12 +54,17 @@ func runDesktop(version string, webMode, restarted bool) {
 	}
 	sched := startSubScheduler(rt)
 	watchCtx, stopWatch := context.WithCancel(context.Background())
-	stopRuntime := func() {
+	stopRuntime := sync.OnceFunc(func() {
 		stopWatch()
 		sched.Stop()
 		rt.Shutdown()
-	}
+	})
 	defer stopRuntime()
+
+	if native && gioDesktop {
+		runGio(watchCtx, rt, appUpdater, lock, stopRuntime)
+		return
+	}
 
 	if !native {
 		desktop.UseManualPaths()
@@ -133,33 +139,12 @@ func runDesktop(version string, webMode, restarted bool) {
 		switch menuID {
 		case tray.MenuShowWindow:
 			show(false)
-		case tray.MenuLaunchAntigrav:
-			snap := detector.DetectAll()
-			if err := quickSyncAndLaunch("antigravity", false); err != nil {
-				trayMgr.NotifyBalloon("启动 Antigravity 失败", err.Error())
-			} else {
-				trayMgr.NotifyBalloon("已代理启动 Antigravity", fmt.Sprintf("已对接 %s (%s)", snap.ActiveClient.Name, snap.ActiveClient.ProxyURL))
-			}
-		case tray.MenuLaunchCursor:
-			snap := detector.DetectAll()
-			if err := quickSyncAndLaunch("cursor", false); err != nil {
-				trayMgr.NotifyBalloon("启动 Cursor 失败", err.Error())
-			} else {
-				trayMgr.NotifyBalloon("已代理启动 Cursor", fmt.Sprintf("已禁用 HTTP/2 并对接 %s (%s)", snap.ActiveClient.Name, snap.ActiveClient.ProxyURL))
-			}
-		case tray.MenuApplyAll:
-			rt.applyEnabledFromTray(trayMgr.NotifyBalloon)
-		case tray.MenuRestoreAll:
-			msg, err := rt.restoreAllManaged(context.Background())
-			if err != nil {
-				trayMgr.NotifyBalloon("还原失败", err.Error())
-			} else {
-				trayMgr.NotifyBalloon("已还原默认配置", msg)
-			}
 		case tray.MenuCheckUpdate:
 			show(true)
 		case tray.MenuQuit:
 			quitApp.run()
+		default:
+			rt.trayUtility(menuID, trayMgr)
 		}
 	}, hide)
 	if win, ok := any(trayMgr).(interface{ SetOnShow(func()) }); ok {
@@ -206,6 +191,34 @@ func runDesktop(version string, webMode, restarted bool) {
 	})
 	app.Navigate(srvURL)
 	_ = app.Run()
+}
+
+func (rt *appRuntime) trayUtility(menuID int, trayMgr *tray.Manager) {
+	switch menuID {
+	case tray.MenuLaunchAntigrav:
+		snap := detector.DetectAll()
+		if err := quickSyncAndLaunch("antigravity", false); err != nil {
+			trayMgr.NotifyBalloon("启动 Antigravity 失败", err.Error())
+		} else {
+			trayMgr.NotifyBalloon("已代理启动 Antigravity", fmt.Sprintf("已对接 %s (%s)", snap.ActiveClient.Name, snap.ActiveClient.ProxyURL))
+		}
+	case tray.MenuLaunchCursor:
+		snap := detector.DetectAll()
+		if err := quickSyncAndLaunch("cursor", false); err != nil {
+			trayMgr.NotifyBalloon("启动 Cursor 失败", err.Error())
+		} else {
+			trayMgr.NotifyBalloon("已代理启动 Cursor", fmt.Sprintf("已禁用 HTTP/2 并对接 %s (%s)", snap.ActiveClient.Name, snap.ActiveClient.ProxyURL))
+		}
+	case tray.MenuApplyAll:
+		rt.applyEnabledFromTray(trayMgr.NotifyBalloon)
+	case tray.MenuRestoreAll:
+		msg, err := rt.restoreAllManaged(context.Background())
+		if err != nil {
+			trayMgr.NotifyBalloon("还原失败", err.Error())
+		} else {
+			trayMgr.NotifyBalloon("已还原默认配置", msg)
+		}
+	}
 }
 
 func closeDesktop(app desktop.App) {

@@ -1,4 +1,4 @@
-//go:build darwin && cgo && !webonly
+//go:build darwin && cgo && !webonly && !gio
 
 package tray
 

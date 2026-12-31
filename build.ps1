@@ -15,6 +15,18 @@ if ([string]::IsNullOrWhiteSpace($env:PROXYBOX_DIST)) {
     $dist = $env:PROXYBOX_DIST
 }
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
+$dist = (Get-Item -LiteralPath $dist).FullName
+
+# Keep preview executables separate from a regular build in the same dist.
+$prefix = "ProxyBox"
+$binDir = $dist
+$buildTags = @()
+if ($env:PROXYBOX_GIO -eq "1") {
+    $prefix = "ProxyBox-Gio"
+    $binDir = Join-Path $dist "gio"
+    New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+    $buildTags = @("-tags", "gio")
+}
 
 $env:CGO_ENABLED = "0"
 $env:GOOS = "windows"
@@ -22,14 +34,14 @@ $ldflags = "-s -w -H=windowsgui -X main.appVersion=$version"
 
 function Build-ProxyBox([string]$Arch, [string]$OutName) {
     $env:GOARCH = $Arch
-    & go build -ldflags $ldflags -o (Join-Path $dist $OutName) .
+    & go build @buildTags -ldflags $ldflags -o (Join-Path $binDir $OutName) .
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
 }
 
 Build-ProxyBox "amd64" "ProxyBox-windows-amd64.exe"
-Copy-Item -Force (Join-Path $dist "ProxyBox-windows-amd64.exe") (Join-Path $dist "ProxyBox.exe")
+Copy-Item -Force (Join-Path $binDir "ProxyBox-windows-amd64.exe") (Join-Path $binDir "ProxyBox.exe")
 Build-ProxyBox "arm64" "ProxyBox-windows-arm64.exe"
 
 function Resolve-BundledMihomo([string]$Arch) {
@@ -59,11 +71,15 @@ function New-DistZip([string]$ZipName, [string[]]$DistFiles, [string]$MihomoPath
     if (Test-Path $zipPath) {
         Remove-Item -Force $zipPath
     }
-    $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("proxybox-zip-" + [System.Guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Force -Path $stage | Out-Null
+    $tempRoot = (Get-Item -LiteralPath ([System.IO.Path]::GetTempPath())).FullName
+    $stage = Join-Path $tempRoot ("proxybox-zip-" + [System.Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $stage | Out-Null
     try {
         foreach ($name in $DistFiles) {
-            Copy-Item -Force (Join-Path $dist $name) (Join-Path $stage $name)
+            Copy-Item -Force (Join-Path $binDir $name) (Join-Path $stage $name)
+        }
+        if ($env:PROXYBOX_GIO -eq "1") {
+            Copy-Item -LiteralPath (Join-Path $root "internal\nativeui\fonts\OFL.txt") -Destination (Join-Path $stage "FONT-OFL.txt")
         }
         if (-not [string]::IsNullOrWhiteSpace($MihomoPath) -and (Test-Path -Path $MihomoPath -PathType Leaf)) {
             Copy-Item -Force $MihomoPath (Join-Path $stage "mihomo.exe")
@@ -82,14 +98,17 @@ function New-DistZip([string]$ZipName, [string[]]$DistFiles, [string]$MihomoPath
         }
     }
     finally {
-        Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+        $resolved = (Resolve-Path -LiteralPath $stage).Path
+        if ($resolved -eq $stage -and (Split-Path -LiteralPath $resolved) -eq $tempRoot.TrimEnd('\')) {
+            Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
 $amd64Mihomo = Resolve-BundledMihomo "amd64"
 $arm64Mihomo = Resolve-BundledMihomo "arm64"
-New-DistZip "ProxyBox-windows-amd64.zip" @("ProxyBox-windows-amd64.exe", "ProxyBox.exe") $amd64Mihomo
-New-DistZip "ProxyBox-windows-arm64.zip" @("ProxyBox-windows-arm64.exe") $arm64Mihomo
+New-DistZip "$prefix-windows-amd64.zip" @("ProxyBox-windows-amd64.exe", "ProxyBox.exe") $amd64Mihomo
+New-DistZip "$prefix-windows-arm64.zip" @("ProxyBox-windows-arm64.exe") $arm64Mihomo
 
 function Show-FileHashLine([string]$Path) {
     $item = Get-Item -Path $Path
@@ -97,8 +116,8 @@ function Show-FileHashLine([string]$Path) {
     Write-Output ("{0}  {1} bytes  SHA256 {2}" -f $item.Name, $item.Length, $hash)
 }
 
-Show-FileHashLine (Join-Path $dist "ProxyBox-windows-amd64.exe")
-Show-FileHashLine (Join-Path $dist "ProxyBox.exe")
-Show-FileHashLine (Join-Path $dist "ProxyBox-windows-arm64.exe")
-Show-FileHashLine (Join-Path $dist "ProxyBox-windows-amd64.zip")
-Show-FileHashLine (Join-Path $dist "ProxyBox-windows-arm64.zip")
+Show-FileHashLine (Join-Path $binDir "ProxyBox-windows-amd64.exe")
+Show-FileHashLine (Join-Path $binDir "ProxyBox.exe")
+Show-FileHashLine (Join-Path $binDir "ProxyBox-windows-arm64.exe")
+Show-FileHashLine (Join-Path $dist "$prefix-windows-amd64.zip")
+Show-FileHashLine (Join-Path $dist "$prefix-windows-arm64.zip")

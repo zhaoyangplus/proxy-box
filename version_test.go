@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"proxy-box/internal/app"
 )
 
 func TestEmbeddedVersionMatchesVERSIONFile(t *testing.T) {
@@ -29,8 +31,14 @@ func TestVersionFlagPrintsEmbeddedVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "Proxy Box " + strings.TrimSpace(string(disk))
-	output, err := exec.Command("go", "run", ".", "--version").Output()
+	base := strings.TrimSpace(string(disk))
+	want := "Proxy Box " + app.Version(base)
+	args := []string{"run"}
+	if app.Version(base) != base {
+		args = append(args, "-tags=gio")
+	}
+	args = append(args, ".", "--version")
+	output, err := exec.Command("go", args...).Output()
 	if err != nil {
 		t.Fatal(err)
 	}

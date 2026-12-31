@@ -16,8 +16,17 @@ import (
 	"proxy-box/internal/updater"
 )
 
+// Version keeps the CLI, browser host and window on the same release channel.
+func Version(base string) string {
+	if gioDesktop {
+		return base + "-gio.1"
+	}
+	return base
+}
+
 // Run parses command-line flags and starts the requested host.
 func Run(version, defaultMode string) {
+	version = Version(version)
 	launchTarget := flag.String("launch", "", "Launch cursor, antigravity, or codex through the builtin proxy")
 	selfTest := flag.Bool("self-test", false, "Run non-destructive self-test JSON output and exit")
 	optimizeNow := flag.Bool("optimize", false, "Run optimal compliant node selection and print JSON result")

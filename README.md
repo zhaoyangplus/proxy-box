@@ -1,236 +1,138 @@
 <p align="center">
   <img src="ui/mark.png" width="88" alt="Proxy Box">
 </p>
-<h1 align="center">Proxy Box</h1>
+<h1 align="center">Proxy Box Gio 预览版</h1>
 <p align="center">简体中文 · <a href="README.en.md">English</a></p>
 
-**在 Windows、macOS 和 Linux 上，为不同应用和网站选择各自的网络出口。** 浏览器走日常代理，开发工具走专属通道，某个网站还可以固定使用一个节点。打开实时连接，就能看到每条连接命中了哪条规则。
+**为应用和网站选择不同的网络出口。** 浏览器可以用日常代理，开发工具走专属通道。通过模拟分流预估命中规则，再在实时连接里核对实际出口。
 
-[下载 v3.0.5](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.5) · [最新版本](https://github.com/zhaoyangplus/proxy-box/releases/latest) · [Linux 服务器版](#linux-服务器版) · [快速开始](#快速开始) · [常见问题](#常见问题) · [反馈问题](https://github.com/zhaoyangplus/proxy-box/issues)
+[下载预览版](https://github.com/zhaoyangplus/proxy-box/releases/tag/gio-v3.0.5-preview.1) · [快速开始](#快速开始) · [预览说明](docs/gio-release.md) · [反馈问题](https://github.com/zhaoyangplus/proxy-box/issues)
 
-**v3.0.5** 支持模拟分流、解释规则冲突、查看默认规则连接和命中统计。连接诊断增加本机状态与排查建议，自动选线、订阅刷新和后台资源占用也有改进。[查看与 v3.0.4 的区别](docs/release-notes.md)
+**v3.0.5-gio.1** 是 [`go-gio-re` 分支](https://github.com/zhaoyangplus/proxy-box/tree/go-gio-re)的 GitHub 预发布版本，标签为 `gio-v3.0.5-preview.1`。桌面窗口由 Go 和 Gio 绘制，保留原有 Go 后端、mihomo 内核和浏览器界面。预览版需手动更新，`main` 分支和稳定版发布流程保持独立。需要回退时请使用[稳定版 v3.0.5](https://github.com/zhaoyangplus/proxy-box/releases/tag/v3.0.5)。
 
-![总览中的双通道节点、实时流量曲线和路由模式](docs/images/overview.png)
+![Gio 原生总览，含双通道、流量曲线和路由控制](docs/images/gio-overview.png)
 
-> 截图使用演示数据。Proxy Box 自带代理内核，节点和订阅需自行准备。
+截图使用模拟数据。[查看原生节点列表](docs/images/gio-nodes.png)
 
-## 桌面版下载安装
+## 下载与校验
 
-按系统和处理器选择 **v3.0.5 压缩包**。六个压缩包都包含 [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo)，无需另装代理客户端。下载后可对照 [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/SHA256SUMS.txt) 校验。
+按系统与 CPU 架构选择一个压缩包。六个包均包含 [mihomo v1.19.34](https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.34) 和[第三方声明](assets/MIHOMO_NOTICE.txt)。请完整解压，节点和订阅需要自行准备。
 
-| 系统 | Intel / AMD | ARM |
+| 系统 | x86-64 / amd64 | ARM64 / aarch64 |
 | --- | --- | --- |
-| Windows | [x64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-windows-amd64.zip) | [ARM64 · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-windows-arm64.zip) |
-| macOS | [Intel · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-darwin-amd64.zip) | [Apple Silicon · zip](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-darwin-arm64.zip) |
-| Linux | [x86-64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-linux-amd64.tar.gz) | [ARM64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-linux-arm64.tar.gz) |
+| Windows | [Intel / AMD · ZIP](https://github.com/zhaoyangplus/proxy-box/releases/download/gio-v3.0.5-preview.1/ProxyBox-Gio-windows-amd64.zip) | [Windows on ARM · ZIP](https://github.com/zhaoyangplus/proxy-box/releases/download/gio-v3.0.5-preview.1/ProxyBox-Gio-windows-arm64.zip) |
+| macOS | [Intel · ZIP](https://github.com/zhaoyangplus/proxy-box/releases/download/gio-v3.0.5-preview.1/ProxyBox-Gio-darwin-amd64.zip) | [Apple Silicon · ZIP](https://github.com/zhaoyangplus/proxy-box/releases/download/gio-v3.0.5-preview.1/ProxyBox-Gio-darwin-arm64.zip) |
+| Linux | [x86-64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/gio-v3.0.5-preview.1/ProxyBox-Gio-linux-amd64.tar.gz) | [ARM64 · tar.gz](https://github.com/zhaoyangplus/proxy-box/releases/download/gio-v3.0.5-preview.1/ProxyBox-Gio-linux-arm64.tar.gz) |
 
-- **Windows** 解压整个目录，运行对应架构的 `ProxyBox-windows-*.exe`。桌面窗口使用 WebView2。发布页单独列出的 EXE 不含内核，首次使用时可能需要联网下载。
-- **macOS** 解压后将 `ProxyBox.app` 移到「应用程序」。应用使用临时签名，未经 Apple 公证。若首次打开受阻，请先核实下载来源和校验值，再到「系统设置 → 隐私与安全性」允许打开。
-- **Linux** 解压并进入程序目录，运行 `./ProxyBox`。桌面窗口依赖 WebKitGTK 4.1 和 GTK 3。在 Ubuntu 24.04 上可用 `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0` 安装。桌面快捷方式的配置见包内 `INSTALL.txt`。
+下载同一发布页的 [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/gio-v3.0.5-preview.1/SHA256SUMS.txt)，在解压前核对所选文件的 SHA-256。以下命令以各平台的一种架构为例。
 
-## Linux 服务器版
+| 系统 | 在下载目录执行，并与清单中的同名文件核对 |
+| --- | --- |
+| Windows PowerShell | `Get-FileHash .\ProxyBox-Gio-windows-amd64.zip -Algorithm SHA256` |
+| macOS | `shasum -a 256 ProxyBox-Gio-darwin-arm64.zip` |
+| Linux | `sha256sum ProxyBox-Gio-linux-amd64.tar.gz` |
 
-服务器没有图形桌面时，使用 **Proxy Box Server**。两个 v3.0.5 服务器包均已内置 mihomo，无需编译或安装 GTK、WebKit。
+## 首次试用
 
-[Linux x86-64 (amd64)](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-server-linux-amd64.tar.gz) · [Linux ARM64](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/ProxyBox-server-linux-arm64.tar.gz) · [SHA256SUMS.txt](https://github.com/zhaoyangplus/proxy-box/releases/download/v3.0.5/SHA256SUMS.txt)
+**先完整退出稳定版，并把预览版解压到单独目录。** Windows 用户请确认托盘中也已退出。两版默认共用 `~/.proxy-box` 的设置、订阅和备份，以及同一用户的内核目录。建议先备份这两个目录。请勿同时运行两个版本，或直接覆盖稳定版程序。默认的单实例机制可能会唤起已经运行的程序。
 
-**1. 在服务器上解压并启动**
+首次试用可在新终端中用 `PROXYBOX_HOME` 指向独立配置目录。**它只改变配置和备份位置**，内核、节点缓存、系统代理、TUN 服务和托管应用仍可能共用或受到影响。测试时可先让单个客户端手动连接本机代理端口，暂不开启系统代理和 TUN。需要完全隔离时请使用单独的虚拟机。
 
-运行 `uname -m` 查看架构。`x86_64` 选 amd64，`aarch64` 选 ARM64。把对应压缩包和 `SHA256SUMS.txt` 放到服务器的同一目录，在该目录用普通用户运行以下命令。ARM64 用户将第一行改为 `arch=arm64`。
+| 系统 | 正常启动 | 单独配置试用，在解压目录执行 |
+| --- | --- | --- |
+| Windows | 运行 `ProxyBox-windows-amd64.exe` 或 `ProxyBox-windows-arm64.exe`。x64 包另含同一程序的 `ProxyBox.exe` | 在新 PowerShell 窗口将 `$env:PROXYBOX_HOME = Join-Path $HOME ".proxy-box-gio-test"` 设好，再运行对应的 `.\ProxyBox-windows-amd64.exe` 或 `.\ProxyBox-windows-arm64.exe` |
+| macOS | 打开 `ProxyBox.app`。如需移入「应用程序」，请避免覆盖同名稳定版 | `PROXYBOX_HOME="$HOME/.proxy-box-gio-test" ./ProxyBox.app/Contents/MacOS/ProxyBox` |
+| Linux | 进入 `ProxyBox-Gio-linux-amd64` 或 `ProxyBox-Gio-linux-arm64`，运行 `./ProxyBox` | 进入解压后的程序目录，再运行 `PROXYBOX_HOME="$HOME/.proxy-box-gio-test" ./ProxyBox` |
+
+内核和节点缓存所在目录为 Windows 的 `%LOCALAPPDATA%\ProxyBox\core`、macOS 的 `~/Library/Application Support/ProxyBox/core` 或 Linux 的 `${XDG_DATA_HOME:-~/.local/share}/proxy-box/core`。
+
+回退时先完整退出预览版，再从原目录启动稳定版。若两版共用配置，预览期间保存的设置也会影响稳定版。
+
+### 桌面与图形环境
+
+- **Windows** 免装 WebView2，需可用的图形驱动。开启「设置 → 常用 → 关闭时最小化到托盘」后，窗口隐藏约 30 秒会释放绘制资源，正在编辑或等待操作完成时会延后。后台代理和选线继续运行。双击托盘图标可重建上次的页面，临时筛选和窗口内连接样本会清空。彻底退出请使用托盘菜单。
+- **macOS** 使用 Metal，应用包声明最低系统版本为 macOS 12。应用采用临时签名，未经 Apple 公证。首次启动受阻时，请核实来源和校验值后再到「系统设置 → 隐私与安全性」检查系统提示。
+- **Linux** 需要 X11 或 Wayland，以及可用的 EGL/OpenGL ES 或 Vulkan 图形驱动。Gio 桌面不依赖 GTK 或 WebKitGTK。解压目录中的 `INSTALL.txt` 包含启动及桌面快捷方式说明。
+- **macOS 和 Linux** 本次预览暂不提供托盘，关闭主窗口会退出程序。指定程序或导入内核时，请手动输入完整文件路径。
+
+原生界面内置 **Proxy Box Sans** 字体，由 [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) 子集化并改名，遵循 [SIL OFL 1.1](internal/nativeui/fonts/OFL.txt)。各压缩包均附 `FONT-OFL.txt`。生僻字和其他文字仍会使用系统字体。若节点名显示为方框，请安装对应语言字体后重启程序。Ubuntu 24.04 缺少图形运行库或中文字体时可执行以下命令。
 
 ```sh
-arch=amd64
-pkg="ProxyBox-server-linux-${arch}"
-sha256sum --check --ignore-missing SHA256SUMS.txt &&
-  tar -xzf "$pkg.tar.gz" &&
-  cd "$pkg" &&
-  ./ProxyBox-server
+sudo apt-get install libegl1 libgles2 libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+  libx11-6 libx11-xcb1 libxcursor1 libxfixes3 libxkbcommon0 libxkbcommon-x11-0 fonts-noto-cjk
 ```
 
-保留这个终端。首次启动会生成管理密码，默认只监听服务器的 `127.0.0.1:8787`。
-
-**2. 在自己的电脑上连接**
-
-另开一个终端，将 `user@server` 换成你的 SSH 用户名和服务器地址。此命令同时登录服务器并建立端口转发，无需对公网开放 8787 端口。
-
-```sh
-ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8787:127.0.0.1:8787 user@server
-```
-
-登录成功后，在这个 SSH 会话中运行 `cat ~/.proxy-box/server-password` 查看管理密码。保持连接，在自己电脑的浏览器打开 [http://127.0.0.1:8787](http://127.0.0.1:8787)，输入密码登录。
-
-**3. 添加订阅并启动内核**
-
-在「订阅管理」添加并更新订阅，然后在「总览」启动内核。这里管理的是服务器上的流量，SSH 隧道只转发管理页面。关闭浏览器不会停止服务，在第一个终端按 `Ctrl+C` 可停止服务。
-
-[长期运行与 systemd 配置](docs/server.md#systemd-用户服务) · [HTTPS 与反向代理](docs/server.md#https-访问) · [密码与登录排查](docs/server.md#密码与服务管理)
+如果虚拟机、远程桌面或旧驱动无法创建图形窗口，可退出程序后用 `--web` 启动。Linux 仍需满足下载包的动态库依赖。
 
 ## 快速开始
 
-1. 打开 **订阅管理 → 添加订阅**，填入订阅地址，更新后确认节点数量。支持 Base64、明文 URI 和 Clash YAML。
-2. 回到 **总览**，确认内核正在运行。分别为「日常代理」和「专属通道」点击 **智能优选**，也可以在「代理节点」中手动选择。
-3. 选择 **规则分流**。希望浏览器跟随系统设置时，开启 **系统代理**。只想给某个客户端使用时，在客户端填写下表中的本机地址即可。
-4. 发起一次新连接，在 **实时连接** 中搜索应用或域名，查看实际使用的节点。需要核对出口地区时，打开 **连接诊断**。
+1. 打开「订阅管理 → 添加订阅」，填写订阅地址并更新。支持 Clash YAML、Base64 和明文 URI。已启用订阅保护的用户需先解锁。
+2. 在「总览」启动内核，为日常代理和专属通道分别选择「智能优选」，也可到「代理节点」手动选点。
+3. 选择「规则分流」。需要浏览器跟随时开启系统代理，也可只在某个客户端填写下表中的地址。
+4. 发起一次新连接，从「实时连接」查看应用、域名、命中规则和代理链。要检查本机状态和外部服务，在「连接诊断」选择通道，再点击「开始诊断」。
 
-| 本机入口 | 默认地址 | 用途 |
+| 入口 | 默认地址 | 用途 |
 | --- | --- | --- |
-| 日常代理 | `127.0.0.1:27890` | 浏览器、系统代理和常规流量 |
-| 专属通道 | `127.0.0.1:27892` | 指定应用及内置 AI 域名 |
+| 日常代理 | `127.0.0.1:27890` | 系统代理、浏览器和常规流量 |
+| 专属通道 | `127.0.0.1:27892` | 指定应用和内置 AI 域名 |
 | 控制接口 | `127.0.0.1:27891` | 本机内核管理，使用随机密钥 |
 | 测速端口 | `127.0.0.1:27893` | 独立测试节点下载速度 |
 
-## 让应用和网站走不同节点
+以总览和「设置 → 端口」显示的实际端口为准。修改端口会重启运行中的内核并中断连接和测速，手动配置的客户端需要同步更新。
 
-在 **智能分流** 中按进程名或安装目录添加应用，或在「网站规则」中填写域名。每条规则都可以选择日常代理、专属通道、直连、指定节点或链式代理。
+### 分流、选线和排查
 
-| 目标 | 设置方法 |
-| --- | --- |
-| 让编辑器的所有请求走专属通道 | 在「应用规则」找到编辑器，选择「专属」 |
-| 只让 `api.example.com` 固定走一个节点 | 添加网站规则，选择「仅此域名」和「指定节点」 |
-| 让 `example.org` 及其子域名直连 | 添加网站规则，选择「包含所有子域名」和「直连」 |
+- 在 **智能分流** 中按进程名、安装目录或域名指定日常代理、专属通道、直连、节点或链路。规则模式下，日常入口先处理局域网和程序自身规则，随后应用规则优先于网站规则，再匹配内置规则。网站之间更具体的域名优先，同一域名精确匹配优先。全局和全部直连模式下，专属入口仍使用专属通道。
+- 在 **模拟分流** 中输入域名、IP 或 HTTP(S) 网址，可补充完整进程路径检查目录规则。模拟按 TCP 规则顺序推演，不访问目标。涉及地理库、DNS 或缺少路径信息时，结果可能需要进一步确认。
+- 创建 **代理链** 时，从「代理节点 → 代理链 → 新建链路」选择 2～4 个不同节点，测试后保存。使用链路时暂停通道自动优选。固定节点或链路某一跳缺失时，相关连接会被阻止。
+- 在 **设置 → 智能选线** 分通道设置自动优选、检测与重试间隔、冷却、最低评分提升和手动选择保护。总览的「切换历史」记录最近 100 次后台切换或失败情况。批量测速会消耗流量，在「设置 → 常用」可修改默认的单节点 10 MB 上限。
+- 在 **实时连接** 中，「默认规则」汇总 `MATCH` 和 `FINAL` 连接，「命中统计」按规则与通道汇总。两个视图共用当前窗口最近 1000 条连接样本，已结束列表最多保留 300 条。仅在查看实时连接时采样，极短连接可能漏采。
+- **连接诊断** 在停机时也能显示已保存的配置。TUN / DNS 一栏显示配置，网络实测另行发起。Cloudflare 返回的出口只代表该探测请求，其他服务可能走不同规则。若应用忽略系统代理，请检查客户端代理设置，必要时再到「智能分流 → TUN 设置」授权并启用。
+- 在 **订阅管理** 中可设置至少 10 个字符的密码保护订阅及本地节点缓存。完全退出后自动锁定，忘记密码无法恢复加密内容。
 
-**应用规则优先于网站规则**，随后才是内置规则。例如，已指定专属通道的编辑器访问 `example.org` 时，仍会走专属通道。把应用恢复为「默认」，网站规则就能接管。网站之间优先匹配更具体的域名，同一域名优先精确匹配。日常端口保留局域网及程序自身的优先规则。
+## 原生窗口和浏览器
 
-自定义规则只在规则分流模式下生效，请用新连接验证。固定节点按订阅和节点原名匹配。**若订阅停用或节点改名、被筛除，对应连接会被阻止**，请重新指定节点或恢复默认。
+Gio 窗口直接调用进程内的应用接口。点击右上角「打开网页版」才会为浏览器启动本机管理页面。两者共用同一内核及配置，临时筛选和连接样本各自保留。原生版按可见范围绘制节点列表，网页版保留卡片视图、地区筛选和外观设置。两种界面的内存占用受节点数量、连接数、字体和图形驱动影响，预览版不承诺固定降幅。
 
-### 模拟分流
-
-在「智能分流 → 模拟分流」填写域名、IP 或 HTTP(S) 网址，选择日常或专属入口。可选填进程名或完整可执行文件路径，也可以从已有规则选择。比如先用 `example.org` 模拟网站直连，再加上指定了专属通道的编辑器进程，就能看到哪条规则优先、哪些策略冲突。
-
-模拟按 TCP 连接推演，不访问输入的目标、不改规则。内核运行时会读取本机策略组的当前选择，停机时使用保存的配置。需要地理库、实际解析结果或更完整的进程路径时，会提示进一步确认。全局代理和全部直连模式下，专属端口仍固定使用专属通道。
-
-## 创建代理链
-
-1. 启动内核，打开 **代理节点 → 新建链路**。依次选择入口和出口，需要时点击「添加中转」。一条链路使用 2～4 个不同节点，最后一跳决定出口 IP。
-2. 点「下一步」后选择「测试链路」，查看整条链路的延迟和可获取的出口信息。测试不切换当前通道。UDP 默认自动适配，所有节点都支持时才会转发 UDP。
-3. 点「保存并使用」切换当前通道。如只想给某个应用或网站使用，点「保存」，再到「智能分流」中为对应规则选择「链式代理」。
-
-通道使用链路时会暂停自动优选。专属通道仍有出口地区限制。若某一跳的节点缺失，经过这条链路的连接会被阻止。可在「我的链路」中替换缺失节点，或恢复对应订阅。
-
-## 加密订阅和节点缓存
-
-在 **订阅管理 → 订阅保护** 设置至少 10 个字符的密码。完全退出程序后自动锁定，下次启动需先解锁，复制原始订阅链接时也要验证密码。**忘记密码无法恢复加密内容**，请妥善保管。解锁运行时，内核仍需使用节点凭据。
-
-## 查看流量和规则
-
-点击总览曲线或按 `Ctrl+7`（macOS 用 `⌘7`）打开实时连接。可查看最近 60 秒的上下行曲线、按应用汇总流量、筛选通道。点开一条连接可以查看代理链，并直接为该域名创建网站规则。
-
-![实时连接按应用和域名展示命中规则、节点与上下行流量](docs/images/connections.png)
-
-这里只显示经过内核的连接。页面可见时约每秒采样一次，短连接可能漏采。「已结束」仅在当前窗口内存中保留最近 300 条采样记录。暂停刷新、切换页面或隐藏窗口会中断采样。
-
-- **默认规则** 将命中 `MATCH` 或 `FINAL` 的连接按目标、应用、入口与通道分组，连接结束后仍可查看样本、为域名补充规则。
-- **命中统计** 按规则、规则值和通道汇总，持续连接只计一次。点开一组再选择样本，可从详情进入「模拟分流」，对照当前配置和历史命中结果。
-
-两个视图共用当前窗口内存中最近 1000 条样本。清空采样会保留独立的「已结束」列表，内核停止会清空采样。统计不包含未采到的连接。
-
-### 后台运行与资源占用
-
-总览生成流量摘要时，内核仍会返回完整的连接数据。Proxy Box 只提取流量总量和连接数，省去为每条连接构建详情的开销。完整状态检测的频率已降低，配置或内核状态变化、重新打开窗口等事件会触发检查。轻量健康检查会复用节点信息。
-
-支持隐藏到托盘的桌面版会在窗口隐藏且空闲约 30 秒后卸载 WebView 页面，主程序和正在运行的内核继续工作。有未保存的设置、打开的弹窗或未完成的页面操作时，卸载会延后。重新打开窗口会回到上次所在页面。卸载会清空流量曲线、连接采样历史和临时筛选，自动切换历史仍保留在主程序内存中。
-
-### 连接诊断
-
-按 `Ctrl+5`（macOS 用 `⌘5`）切换到连接诊断。上方显示入口、模式、节点或链路、健康检查和 TUN / DNS 配置，停机时也能核对本地设置。内核运行时，下方显示通过所选端口发起的连通性实测，异常项可展开查看建议。Cloudflare 探测到的出口仅对应本次探测，各服务可能命中不同规则。切换通道或离开页面会取消进行中的检测。
-
-## 选择节点
-
-在「总览」查看两个通道最近一次检测的时间和结果。正常情况下，当前节点约每 15 秒检查一次。首次失败后按故障重试间隔复查，同一节点连续失败才会提前检测整组。使用旧的整组测速结果准备自动换节点时，会先复测最多 3 个候选。全部失败则保留原选择。「全部直连」和使用代理链的通道暂停自动检测与选线。
-
-「总览 → 切换历史」列出后台自动切换的时间、通道、原节点、新节点及原因，也会记录没有可用替补的情况。两个通道共用最近 100 条记录，连续相同的失败按通道合并。记录只保存在运行进程的内存里，可以手动清空。手动选点和内核自动组内部的变化不在记录范围内。
-
-日常代理更看重吞吐量，专属通道更看重稳定性。智能优选综合延迟、成功率、延迟波动和最近 30 分钟的测速记录评分。没有测速记录时使用中性值，后台不会自动下载测速文件。旗帜根据节点名称识别，真实出口以「连接诊断」为准。
-
-![深色模式下按地区筛选节点并比较延迟与下载速度](docs/images/nodes.png)
-
-<details>
-<summary><strong>设置 → 智能选线</strong>　查看两条通道各自的默认值和范围</summary>
-
-| 每条通道可单独设置 | 默认值 | 范围 |
+| 使用方式 | 在 Linux 解压目录中运行 | 说明 |
 | --- | --- | --- |
-| 自动优选 | 开启 | 开关 |
-| 整组延迟检测周期 | 3 分钟 | 1～60 分钟 |
-| 智能优选周期 | 5 分钟 | 1～60 分钟 |
-| 故障重试间隔 | 10 秒 | 5～60 秒 |
-| 节点切换冷却 | 3 分钟 | 0～30 分钟 |
-| 最低评分提升 | 5 分 | 0～30 分 |
-| 尊重手动节点选择 | 开启 | 开关 |
+| 原生窗口 | `./ProxyBox` | 默认模式 |
+| 仅浏览器 | `./ProxyBox --web` | 使用默认浏览器，在启动终端中按 `Ctrl+C` 结束程序 |
+| 服务器管理 | `./ProxyBox --server` | 默认监听 `127.0.0.1:8787`，首次生成 `~/.proxy-box/server-password`，不接管桌面系统代理 |
 
-- 保存即生效。关闭自动优选后仍按周期检测延迟，内核自动组仍可在组内切换。
-- 冷却时间或最低评分提升设为 0 可取消对应限制。重试确认故障后，允许绕过这两项限制。
-- 默认保留手动选择，即使故障也不会自动替换。切回自动组或主动执行智能优选即可解除锁定。
-- 专属通道可额外测试前三名到 `api.openai.com` 的连通性。该测试默认关闭，不验证账号权限。
+Windows 请换成包内 EXE，macOS 请换成 `./ProxyBox.app/Contents/MacOS/ProxyBox`。`--web` 与 `--server` 不能同时使用。本次只发布桌面压缩包。无图形库的服务器可使用下方 `webonly` 构建，管理密码、SSH 隧道和 HTTPS 的用法见[服务器说明](docs/server.md)。
 
-</details>
+## 构建与测试
 
-## 常见问题
+使用 [go.mod](go.mod) 指定的 Go 版本与 Node.js 22 或更新版本。检出 `go-gio-re` 后，在仓库根目录操作。原生页面位于 [internal/nativeui](internal/nativeui/)，与 [浏览器界面](ui/)共用[本机接口](internal/app/http.go)。`-tags gio` 启用原生桌面，打包脚本通过 `PROXYBOX_GIO=1` 选择预览版。
 
-**系统代理已在外部关闭或指向其他地址怎么办？**
+| 平台 | 构建环境 | 打包命令 |
+| --- | --- | --- |
+| Windows | `CGO_ENABLED=0` | 在 PowerShell 设置 `$env:PROXYBOX_GIO="1"` 后运行 `.\build.ps1` |
+| macOS | Xcode 命令行工具，启用 cgo | `PROXYBOX_GIO=1 sh scripts/build-macos.sh` |
+| Linux | 在对应 CPU 架构上启用 cgo | `PROXYBOX_GIO=1 sh scripts/build-linux.sh amd64`，ARM64 改为 `arm64` |
 
-桌面版会在刷新状态时核对系统设置。若需要 Proxy Box 再次接管，在「总览」点击「重新启用」。要保留外部设置并关闭 Proxy Box 的接管偏好，点击「取消接管」。无法读取系统设置时会提示待核实。服务器版不接管桌面系统代理。
-
-**改了规则，为什么看不到应用流量？**
-
-先确认已切到规则分流，并重新建立连接。不遵循系统代理的程序可手动设置代理地址，或在「智能分流」中开启可选的 TUN。首次启用需要系统授权。Windows 使用系统服务，macOS 使用 LaunchDaemon，Linux 优先授予内核网络权限，必要时使用 systemd 服务。
-
-**端口冲突或测速流量过大怎么办？**
-
-在「设置 → 端口分配」中选择四个不同的可用端口。应用更改会重启正在运行的内核，中断连接和测速。手动配置的客户端也需更新地址。单节点测速默认上限 10 MB，可选 5、10、25 MB 或无上限。无上限仍保留约 6 秒的采样窗口，批量测速可能消耗大量流量。
-
-**升级后找不到应用路径或节点怎么办？**
-
-从 v3.0.3 之前的版本升级时，原有启动路径会保留，应用出口统一在「智能分流」中配置。旧版自动优选偏好沿用到专属通道。若 macOS 或 Linux 旧版升级后订阅仍在但节点缺失，先更新订阅。TUN 服务若仍指向旧内核目录，请重新安装服务。
-
-**数据存放在哪里？**
-
-配置和备份默认放在 `~/.proxy-box`。设置 `PROXYBOX_HOME` 可直接指定配置目录。分享日志前请遮盖订阅地址、密钥和个人路径。
-
-高级内核设置可在内核停止时编辑配置目录中的 `core.json`。启用 TUN 时，`"dnsMode": "redir-host"` 让 DNS 返回实际 IP 地址，缺省值为 `fake-ip`。`"storeSelected": false` 关闭 mihomo 对策略组选择的跨重启保存，缺省值为 `true`。下次启动内核时应用这些设置。 [DNS 配置](https://wiki.metacubex.one/config/dns/) · [缓存配置](https://wiki.metacubex.one/en/config/general/#cache)
-
-| 系统 | 内核与地理数据 |
-| --- | --- |
-| Windows | `%LOCALAPPDATA%\ProxyBox\core` |
-| macOS | `~/Library/Application Support/ProxyBox/core` |
-| Linux | `${XDG_DATA_HOME:-~/.local/share}/proxy-box/core` |
-
-## 代码导航
-
-| 要修改的内容 | 入口 |
-| --- | --- |
-| 启动参数、桌面和服务器模式 | [main.go](main.go) → [internal/app/run.go](internal/app/run.go) |
-| 本机 API、事件推送、访问控制 | [路由表](internal/app/http.go)、[事件](internal/app/events.go)、[会话与请求校验](internal/web/) |
-| 通道检测、选线及历史 | [检测调度](internal/app/nodes_selection.go)、[候选复测](internal/mihomo/smart.go)、[历史接口](internal/app/selection_history.go) |
-| 分流推演、连接采样和诊断 | [规则匹配](internal/core/route_preview.go)、[模拟接口](internal/app/api_route_preview.go)、[采样与统计](ui/features/monitor/page.js)、[诊断接口](internal/app/api_diagnostics.go) |
-| 内核运行、配置与分流 | [运行时](internal/app/runtime.go)、[配置存储](internal/configstore/)、[mihomo 配置生成](internal/core/) |
-| 页面及共享组件 | [页面入口](ui/index.html)、[功能目录](ui/features/)、[公共资源](ui/shared/) |
-
-Go 测试与实现放在同一个包中。前端各功能的页面、逻辑和样式放在同一目录，测试集中在 [uitest](uitest/)。增加前端资源时，检查 [加载顺序](ui/index.html) 和 [嵌入范围](ui/embed.go)。
-
-## 从源码构建
-
-使用 [go.mod](go.mod) 指定的 Go 版本和 Node.js 22 或更高版本。打包脚本读取 [VERSION](VERSION)，内核由[发布流程](.github/workflows/release.yml)单独下载并校验。
-
-| 平台 | 在仓库根目录执行 |
-| --- | --- |
-| Windows | `.\build.ps1`，同时生成 amd64 和 arm64 |
-| macOS | 在装有 Xcode 命令行工具的 Mac 上运行 `sh scripts/build-macos.sh` |
-| Linux | 在对应架构上运行 `sh scripts/build-linux.sh amd64` 或 `sh scripts/build-linux.sh arm64` |
-
-Linux 桌面构建需要 `libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libgdk-pixbuf-2.0-dev`、`libdbus-1-dev` 和 `pkg-config`。只需要浏览器界面时，可用 `CGO_ENABLED=0 go build -tags webonly -o ProxyBox .` 编译，再运行 `./ProxyBox --web`。
-
-提交前可运行以下检查。
+Ubuntu 24.04 编译依赖如下。
 
 ```sh
-go test ./...
-go vet ./...
+sudo apt-get install build-essential pkg-config libwayland-dev libx11-dev libx11-xcb-dev \
+  libxkbcommon-dev libxkbcommon-x11-dev libxcursor-dev libxfixes-dev \
+  libegl-dev libgles-dev libvulkan-dev libffi-dev fonts-noto-cjk
+```
+
+打包前可按[预览构建流程](.github/workflows/gio-preview.yml)下载并验证目标内核，例如 `go run ./scripts/fetch-mihomo.go linux amd64 dist/mihomo-linux-amd64`。单独构建和验证可运行以下命令。
+
+```sh
+go build -tags gio -o ProxyBox .
+go test -tags gio ./...
+go vet -tags gio ./...
 node --test uitest/*.test.js
 ```
 
-如需运行真实内核回归测试，将环境变量 `PROXYBOX_SELECTION_BINARY` 和 `PROXYBOX_CHAIN_BINARY` 均设为本地可信 mihomo 可执行文件的绝对路径，再运行 `go test ./internal/app -run '^TestLive(Selection|RoutePreview)$' -count=1 -v`。测试使用临时配置和本机模拟节点，不开启系统代理或 TUN。
+在 Linux 上，可用 `CGO_ENABLED=0 go test ./...` 测试无图形界面路径，用 `CGO_ENABLED=0 go build -tags webonly -o ProxyBox-web .` 构建浏览器及服务器入口。需要运行真实内核回归时，可将 `PROXYBOX_SELECTION_BINARY` 和 `PROXYBOX_CHAIN_BINARY` 设为可信本地 mihomo 的绝对路径，再运行 `go test -tags gio ./internal/app -run '^TestLive(Selection|RoutePreview)$' -count=1 -v`。
 
-## 致谢与链接
+## 反馈与致谢
 
-- [mihomo](https://github.com/MetaCubeX/mihomo) 提供代理内核，详见[第三方声明](assets/MIHOMO_NOTICE.txt)。
-- 地区旗帜来自 [flag-icons](https://github.com/lipis/flag-icons)，使用 [MIT 许可](ui/flags/LICENSE.txt)。
-- 友情链接 · [LINUX DO](https://linux.do)
+[反馈问题](https://github.com/zhaoyangplus/proxy-box/issues)时，请附上系统版本、CPU 架构、图形环境与复现步骤。比较内存时请说明使用的页面、节点数量、是否开启浏览器，以及是否计入 mihomo。请遮盖订阅地址、密钥、IP 和个人路径。
+
+感谢 [Gio](https://gioui.org/)、[mihomo](https://github.com/MetaCubeX/mihomo) 和 [flag-icons](https://github.com/lipis/flag-icons)。网页版使用的旗帜遵循 [MIT 许可](ui/flags/LICENSE.txt)。社区链接 · [LINUX DO](https://linux.do)

@@ -39,7 +39,14 @@ func newWebMux(hub *sseHub, rt *appRuntime, appUpdater *updater.Updater, onBefor
 	mux.HandleFunc("/api/browse-exe", handleBrowseExe)
 	mux.HandleFunc("/api/save-config", handleSaveConfig)
 	mux.HandleFunc("/api/open-url", handleOpenURL)
-	registerUpdateRoutes(mux, hub, appUpdater, onBeforeRestart, onAfterRestart)
+	if gioDesktop {
+		// A preview must never overwrite itself with the stable WebView build.
+		mux.HandleFunc("/api/update/", func(w http.ResponseWriter, r *http.Request) {
+			web.WriteJSON(w, http.StatusConflict, map[string]string{"error": "Gio 预览版请从发布页手动更新"})
+		})
+	} else {
+		registerUpdateRoutes(mux, hub, appUpdater, onBeforeRestart, onAfterRestart)
+	}
 	return mux
 }
 

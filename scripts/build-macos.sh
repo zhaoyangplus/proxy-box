@@ -1,6 +1,7 @@
 #!/bin/sh
 # PROXYBOX_DIST overrides the output directory. Default: <repo>/dist
 # PROXYBOX_MIHOMO, when set to a file, is copied into ProxyBox.app.
+# PROXYBOX_GIO=1 selects the Gio desktop preview.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -39,9 +40,13 @@ fi
 short=$1.$2.$3
 
 dist=${PROXYBOX_DIST:-$root/dist}
+prefix=ProxyBox
+if [ "${PROXYBOX_GIO:-}" = 1 ]; then
+  prefix=ProxyBox-Gio
+fi
 mkdir -p "$dist"
 if [ "$(uname -s)" != "Darwin" ]; then
-  echo "macOS native build needs a Mac so WKWebView and the status item can be linked." >&2
+  echo "macOS native build needs a Mac with Xcode command line tools." >&2
   echo "On this host, build the browser fallback instead: CGO_ENABLED=0 go build -tags webonly ." >&2
   exit 1
 fi
@@ -71,8 +76,13 @@ build_app() {
     amd64) cgo_arch="-arch x86_64" ;;
     arm64) cgo_arch="-arch arm64" ;;
   esac
+  set --
+  if [ "${PROXYBOX_GIO:-}" = 1 ]; then
+    set -- -tags gio
+    cp "$root/internal/nativeui/fonts/OFL.txt" "$app/Contents/Resources/FONT-OFL.txt"
+  fi
   CGO_ENABLED=1 CGO_CFLAGS="$cgo_arch" CGO_LDFLAGS="$cgo_arch" \
-    GOOS=darwin GOARCH="$arch" go build -ldflags "-s -w -X main.appVersion=${version}" -o "$app/Contents/MacOS/ProxyBox" .
+    GOOS=darwin GOARCH="$arch" go build "$@" -ldflags "-s -w -X main.appVersion=${version}" -o "$app/Contents/MacOS/ProxyBox" .
   chmod 755 "$app/Contents/MacOS/ProxyBox"
   cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -151,7 +161,7 @@ EOF
   else
     echo "codesign is not installed. Left ProxyBox.app unsigned."
   fi
-  zip_path=$dist/ProxyBox-darwin-$arch.zip
+  zip_path=$dist/$prefix-darwin-$arch.zip
   rm -f "$zip_path"
   if command -v ditto >/dev/null 2>&1; then
     ditto -c -k --keepParent "$app" "$zip_path"

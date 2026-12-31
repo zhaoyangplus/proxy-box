@@ -1,4 +1,4 @@
-//go:build windows && !webonly
+//go:build windows && !webonly && !gio
 
 package app
 

@@ -46,5 +46,12 @@ func openSystemBrowser(rawURL string) error {
 	default:
 		cmd = exec.Command("xdg-open", rawURL)
 	}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
 }
+
+// OpenPanel launches a browser for an already running desktop host.
+func OpenPanel(rawURL string) error { return openSystemBrowser(rawURL) }

@@ -1,0 +1,203 @@
+name: Gio desktop preview
+
+on:
+  push:
+    branches: [go-gio-re]
+    tags: [gio-v3.0.5-preview.1]
+
+permissions:
+  contents: read
+
+env:
+  PROXYBOX_GIO: "1"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test default, Gio and browser builds
+        shell: bash
+        run: |
+          go test ./...
+          go test -tags gio ./...
+          node --test uitest/*.test.js
+          go build -tags webonly -o "$RUNNER_TEMP/ProxyBox-webonly.exe" .
+      - name: Download pinned mihomo and package both architectures
+        shell: pwsh
+        run: |
+          foreach ($arch in 'amd64', 'arm64') {
+            go run ./scripts/fetch-mihomo.go windows $arch "dist/mihomo-windows-$arch.exe"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          .\build.ps1
+          foreach ($arch in 'amd64', 'arm64') {
+            $path = (Resolve-Path -LiteralPath "dist/ProxyBox-Gio-windows-$arch.zip").Path
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($path)
+            try {
+              foreach ($file in "ProxyBox-windows-$arch.exe", 'mihomo.exe', 'MIHOMO_NOTICE.txt', 'FONT-OFL.txt') {
+                $entry = $zip.GetEntry($file)
+                if (!$entry -or !$entry.Length) { throw "Missing $file in $path" }
+              }
+            } finally {
+              $zip.Dispose()
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gio-windows
+          path: dist/ProxyBox-Gio-windows-*.zip
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build and check both application bundles
+        shell: bash
+        run: |
+          for arch in amd64 arm64; do
+            go run ./scripts/fetch-mihomo.go darwin "$arch" "dist/mihomo-darwin-$arch"
+          done
+          sh scripts/build-macos.sh
+          for arch in amd64 arm64; do
+            unzip -q "dist/ProxyBox-Gio-darwin-$arch.zip" -d "$RUNNER_TEMP/$arch"
+            app="$RUNNER_TEMP/$arch/ProxyBox.app"
+            test -x "$app/Contents/MacOS/ProxyBox"
+            test -x "$app/Contents/Resources/mihomo"
+            test -s "$app/Contents/Resources/MIHOMO_NOTICE.txt"
+            cmp internal/nativeui/fonts/OFL.txt "$app/Contents/Resources/FONT-OFL.txt"
+            test -s "$app/Contents/Resources/ProxyBox.icns"
+            cpu="$arch"
+            if [ "$arch" = amd64 ]; then cpu=x86_64; fi
+            lipo -verify_arch "$cpu" "$app/Contents/MacOS/ProxyBox"
+            lipo -verify_arch "$cpu" "$app/Contents/Resources/mihomo"
+            codesign --verify --deep "$app"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gio-darwin
+          path: dist/ProxyBox-Gio-darwin-*.zip
+          if-no-files-found: error
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      CGO_ENABLED: "1"
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Gio graphics and input dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libwayland-dev libx11-dev libx11-xcb-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libxcursor-dev libxfixes-dev \
+            libegl-dev libgles-dev libvulkan-dev libffi-dev fonts-noto-cjk
+      - name: Test Go, Gio and browser builds
+        shell: bash
+        run: |
+          test "$(go env GOARCH)" = "$ARCH"
+          # The default Linux desktop uses WebKitGTK. Exercise its cgo-free fallback here.
+          CGO_ENABLED=0 go test ./...
+          go test -tags gio ./...
+          node --test uitest/*.test.js
+          CGO_ENABLED=0 go build -tags webonly -o "$RUNNER_TEMP/ProxyBox-webonly" .
+      - name: Package Gio and pinned mihomo
+        shell: bash
+        run: |
+          go run ./scripts/fetch-mihomo.go linux "$ARCH" "dist/mihomo-linux-$ARCH"
+          sh scripts/build-linux.sh "$ARCH"
+          package="ProxyBox-Gio-linux-$ARCH"
+          tar -xzf "dist/$package.tar.gz" -C "$RUNNER_TEMP"
+          dir="$RUNNER_TEMP/$package"
+          test -x "$dir/ProxyBox"
+          test -x "$dir/mihomo"
+          test -s "$dir/MIHOMO_NOTICE.txt"
+          cmp internal/nativeui/fonts/OFL.txt "$dir/FONT-OFL.txt"
+          cmp "dist/mihomo-linux-$ARCH" "$dir/mihomo"
+          "$dir/ProxyBox" --version
+          ldd "$dir/ProxyBox" > "$RUNNER_TEMP/deps.txt"
+          if grep -Ei 'lib(gtk|webkit)|not found' "$RUNNER_TEMP/deps.txt"; then
+            echo "::error::Unexpected Linux desktop dependency"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gio-linux-${{ matrix.arch }}
+          path: dist/ProxyBox-Gio-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  checksums:
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gio-*
+          path: release
+          merge-multiple: true
+      - name: Verify six packages and write checksums
+        shell: bash
+        working-directory: release
+        run: |
+          sha256sum ProxyBox-Gio-{darwin,windows}-{amd64,arm64}.zip \
+            ProxyBox-Gio-linux-{amd64,arm64}.tar.gz > SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gio-checksums
+          path: release/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    needs: checksums
+    if: github.ref == 'refs/tags/gio-v3.0.5-preview.1' && !github.event.deleted
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gio-*
+          path: release
+          merge-multiple: true
+      - name: Publish the tagged preview
+        shell: bash
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check --strict SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --prerelease --latest=false --verify-tag \
+            --title "Proxy Box Gio v3.0.5-preview.1" \
+            --notes-file "$GITHUB_WORKSPACE/docs/gio-release.md" \
+            SHA256SUMS.txt ProxyBox-Gio-{darwin,windows}-{amd64,arm64}.zip \
+            ProxyBox-Gio-linux-{amd64,arm64}.tar.gz

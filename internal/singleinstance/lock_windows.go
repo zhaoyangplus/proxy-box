@@ -12,6 +12,13 @@ import (
 
 const mutexName = `Local\ProxyBoxSingleInstanceMutex_v1`
 
+// A Gio window can be unloaded while the instance and its notification
+// icon stay alive. Activation is a standalone message with no command ID.
+const (
+	TrayWindowClass     = "ProxyBoxTrayClass"
+	TrayActivateMessage = 0x8000 + 0x351
+)
+
 // ErrAlreadyRunning means another Proxy Box process owns the session.
 var ErrAlreadyRunning = errors.New("proxy box is already running")
 
@@ -75,7 +82,7 @@ func (l *Lock) Release() {
 	}
 }
 
-// SetActivate is unused on Windows. FindWindowW focuses the existing title.
+// SetActivate is unused on Windows. The window and tray receive activation directly.
 func (l *Lock) SetActivate(func()) {}
 
 func focusWindow(title string) {
@@ -94,5 +101,14 @@ func focusWindow(title string) {
 	if hwnd != 0 {
 		showWindow.Call(hwnd, 9)
 		setFg.Call(hwnd)
+		// It may have been retired while ShowWindow waited for its thread.
+		if visible, _, _ := user32.NewProc("IsWindowVisible").Call(hwnd); visible != 0 {
+			return
+		}
+	}
+	cls, _ := windows.UTF16PtrFromString(TrayWindowClass)
+	tray, _, _ := findWindow.Call(uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(cls)))
+	if tray != 0 {
+		user32.NewProc("PostMessageW").Call(tray, TrayActivateMessage, 0, 0)
 	}
 }

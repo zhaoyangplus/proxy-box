@@ -1,5 +1,6 @@
 #!/bin/sh
 # PROXYBOX_DIST overrides the output directory. Default: <repo>/dist
+# PROXYBOX_GIO=1 selects the Gio desktop preview.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -37,9 +38,13 @@ if [ -z "$1" ] || [ -z "$2" ] || [ -z "$3" ]; then
 fi
 
 dist=${PROXYBOX_DIST:-$root/dist}
+prefix=ProxyBox
+if [ "${PROXYBOX_GIO:-}" = 1 ]; then
+  prefix=ProxyBox-Gio
+fi
 mkdir -p "$dist"
 if [ "$(uname -s)" != "Linux" ]; then
-  echo "Linux native build needs a Linux host with WebKitGTK, GTK 3, and libdbus." >&2
+  echo "Linux native build needs a Linux host with the desktop build dependencies." >&2
   echo "On this host, build the browser fallback instead: CGO_ENABLED=0 go build -tags webonly ." >&2
   exit 1
 fi
@@ -63,9 +68,13 @@ build_arch() {
       ;;
   esac
   stage=$(mktemp -d)
-  pack=$stage/ProxyBox-linux-$arch
+  pack=$stage/$prefix-linux-$arch
   mkdir -p "$pack"
-  CGO_ENABLED=1 GOOS=linux GOARCH="$arch" go build -ldflags "-s -w -X main.appVersion=${version}" -o "$pack/ProxyBox" .
+  set --
+  if [ "${PROXYBOX_GIO:-}" = 1 ]; then
+    set -- -tags gio
+  fi
+  CGO_ENABLED=1 GOOS=linux GOARCH="$arch" go build "$@" -ldflags "-s -w -X main.appVersion=${version}" -o "$pack/ProxyBox" .
   chmod 755 "$pack/ProxyBox"
   mihomo_src=""
   if [ "$arch" = "amd64" ] && [ -n "${PROXYBOX_MIHOMO_AMD64:-}" ] && [ -f "${PROXYBOX_MIHOMO_AMD64}" ]; then
@@ -103,7 +112,20 @@ Terminal=false
 Categories=Network;
 StartupNotify=true
 EOF
-  cat > "$pack/INSTALL.txt" <<'EOF'
+  if [ "${PROXYBOX_GIO:-}" = 1 ]; then
+    cp "$root/internal/nativeui/fonts/OFL.txt" "$pack/FONT-OFL.txt"
+    cat > "$pack/INSTALL.txt" <<'EOF'
+安装 Proxy Box Gio 预览版（Linux）
+
+1. 解压整个压缩包，在 X11 或 Wayland 桌面下运行 ./ProxyBox。
+2. Ubuntu 24.04 如缺少运行库或中文字体，可安装以下软件包。
+   sudo apt-get install libegl1 libgles2 libwayland-client0 libwayland-cursor0 libwayland-egl1 libx11-6 libx11-xcb1 libxcursor1 libxfixes3 libxkbcommon0 libxkbcommon-x11-0 fonts-noto-cjk
+3. 如需完整网页界面，运行 ./ProxyBox --web。
+4. 此预览版的 Linux 桌面不支持托盘驻留，关闭主窗口会退出程序。
+5. 如需桌面快捷方式，将 proxy-box.desktop 中的 Exec 和 Icon 分别改为 ProxyBox 与 proxy-box.png 的绝对路径，再将该文件复制到 ~/.local/share/applications/。
+EOF
+  else
+    cat > "$pack/INSTALL.txt" <<'EOF'
 安装 Proxy Box（Linux）
 
 1. 解压本压缩包。
@@ -115,9 +137,10 @@ EOF
 6. 可选：把 proxy-box.desktop 和 proxy-box.png 放在同一目录，复制 desktop 文件到 ~/.local/share/applications/。
    把 Exec 改成 ProxyBox 的绝对路径，把 Icon 改成 proxy-box.png 的绝对路径。
 EOF
-  archive=$dist/ProxyBox-linux-$arch.tar.gz
+  fi
+  archive=$dist/$prefix-linux-$arch.tar.gz
   rm -f "$archive"
-  tar -C "$stage" -czf "$archive" "ProxyBox-linux-$arch"
+  tar -C "$stage" -czf "$archive" "$prefix-linux-$arch"
   rm -rf "$stage"
   hash_file "$archive"
 }
